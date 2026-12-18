@@ -1,5 +1,3 @@
-// Global test setup: jest-dom matchers, React Testing Library cleanup and
-// small stand-ins for browser APIs that jsdom does not implement.
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
@@ -8,11 +6,6 @@ afterEach(() => {
   cleanup();
 });
 
-/**
- * jsdom has no canvas implementation: getContext() returns null and logs a
- * "not implemented" error. Tests never inspect pixels, so a fake 2D context
- * whose methods are no-op spies is enough for rendering code to run.
- */
 function createFakeContext2D(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   const state: Record<PropertyKey, unknown> = {
     canvas,
@@ -30,7 +23,6 @@ function createFakeContext2D(canvas: HTMLCanvasElement): CanvasRenderingContext2
     get(target, prop) {
       if (prop in target) return target[prop];
       if (prop === "measureText") {
-        // Rough width estimate so truncation logic has something to work with.
         return (text: string) => ({ width: text.length * 6 }) as TextMetrics;
       }
       let fn = methods.get(prop);

@@ -1,5 +1,3 @@
-// Smoke test: proves the test toolchain (jsdom, React, RTL, jest-dom and the
-// browser stubs from setup.ts) is wired up. Real tests arrive with the code.
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
