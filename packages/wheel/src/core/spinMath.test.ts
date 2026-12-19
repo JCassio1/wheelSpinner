@@ -1,13 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 import { normalizeEntries } from "./entries";
+import type { PointerPosition } from "./types";
 import {
   EASINGS,
+  SLICE_MARGIN,
   TAU,
   computeSlices,
+  computeTargetRotation,
   createEaseOutBack,
   cryptoRandom,
   easeOutBack,
+  findSliceIndexAtAngle,
+  getAngleAtPointer,
   getEasing,
+  getIndexAtPointer,
+  getPointerAngle,
+  getSliceAtPointer,
   normalizeAngle,
   pickWeightedEntry,
   pickWeightedIndex,
@@ -220,5 +228,201 @@ describe("easings", () => {
 
   it("getEasing returns the named easing", () => {
     expect(getEasing("easeOutQuart")).toBe(EASINGS.easeOutQuart);
+  });
+});
+
+const POINTERS: PointerPosition[] = ["right", "top"];
+
+const weightedSlices = () =>
+  computeSlices(
+    normalizeEntries([
+      { label: "A", weight: 1 },
+      { label: "B", weight: 2 },
+      { label: "C", weight: 1 },
+    ]),
+  );
+
+describe("pointer angles", () => {
+  it("places the right pointer at 3 o'clock and the top pointer at 12 o'clock", () => {
+    expect(getPointerAngle("right")).toBe(0);
+    expect(Math.cos(getPointerAngle("top"))).toBeCloseTo(0, 12);
+    expect(Math.sin(getPointerAngle("top"))).toBeCloseTo(-1, 12);
+  });
+
+  it("reads the wheel angle under the pointer after rotating", () => {
+    expect(getAngleAtPointer(0, "right")).toBe(0);
+    expect(getAngleAtPointer(Math.PI / 2, "right")).toBeCloseTo((3 * Math.PI) / 2, 12);
+    expect(getAngleAtPointer(0, "top")).toBeCloseTo((3 * Math.PI) / 2, 12);
+    expect(getAngleAtPointer(-Math.PI / 2, "top")).toBeCloseTo(0, 12);
+  });
+});
+
+describe("findSliceIndexAtAngle", () => {
+  it("returns -1 when there are no slices", () => {
+    expect(findSliceIndexAtAngle([], 1)).toBe(-1);
+  });
+
+  it("finds the slice containing an angle, start inclusive and end exclusive", () => {
+    const slices = weightedSlices();
+    expect(findSliceIndexAtAngle(slices, 0)).toBe(0);
+    expect(findSliceIndexAtAngle(slices, Math.PI / 2 - 1e-9)).toBe(0);
+    expect(findSliceIndexAtAngle(slices, Math.PI / 2)).toBe(1);
+    expect(findSliceIndexAtAngle(slices, Math.PI)).toBe(1);
+    expect(findSliceIndexAtAngle(slices, (3 * Math.PI) / 2)).toBe(2);
+    expect(findSliceIndexAtAngle(slices, TAU - 1e-9)).toBe(2);
+    expect(findSliceIndexAtAngle(slices, TAU)).toBe(0);
+    expect(findSliceIndexAtAngle(slices, -0.1)).toBe(2);
+  });
+
+  it("agrees with a linear scan on a large wheel", () => {
+    const slices = computeSlices(
+      normalizeEntries(Array.from({ length: 1500 }, (_, i) => ({ label: `E${i}`, weight: (i % 7) + 1 }))),
+    );
+    for (let i = 0; i < 2000; i++) {
+      const angle = cryptoRandom() * TAU;
+      const expected = slices.findIndex((s) => angle >= s.startAngle && angle < s.endAngle);
+      expect(findSliceIndexAtAngle(slices, angle)).toBe(expected);
+    }
+  });
+});
+
+describe("getIndexAtPointer", () => {
+  it.each(POINTERS)("finds the slice whose centre is rotated to the %s pointer", (pointer) => {
+    const slices = weightedSlices();
+    for (const slice of slices) {
+      const rotation = getPointerAngle(pointer) - slice.centerAngle;
+      expect(getIndexAtPointer(slices, rotation, pointer)).toBe(slice.index);
+      expect(getIndexAtPointer(slices, rotation + TAU * 7, pointer)).toBe(slice.index);
+      expect(getSliceAtPointer(slices, rotation, pointer)).toBe(slice);
+    }
+  });
+
+  it("returns -1 and undefined for an empty wheel", () => {
+    expect(getIndexAtPointer([], 1, "right")).toBe(-1);
+    expect(getSliceAtPointer([], 1, "top")).toBeUndefined();
+  });
+});
+
+describe("computeTargetRotation", () => {
+  it.each(POINTERS)("lands the chosen slice under the %s pointer", (pointer) => {
+    const slices = weightedSlices();
+    for (const slice of slices) {
+      const { rotation } = computeTargetRotation({
+        currentRotation: 1.234,
+        slice,
+        pointerPosition: pointer,
+        minFullRotations: 5,
+      });
+      expect(getIndexAtPointer(slices, rotation, pointer)).toBe(slice.index);
+    }
+  });
+
+  it("adds the full rotations plus less than one extra turn", () => {
+    const slice = weightedSlices()[1];
+    if (!slice) throw new Error("missing slice");
+    for (const currentRotation of [0, 2.5, -4, 100]) {
+      const { rotation, distance } = computeTargetRotation({
+        currentRotation,
+        slice,
+        pointerPosition: "right",
+        minFullRotations: 5,
+      });
+      expect(rotation).toBeCloseTo(currentRotation + distance, 9);
+      expect(distance).toBeGreaterThanOrEqual(5 * TAU);
+      expect(distance).toBeLessThan(6 * TAU);
+    }
+  });
+
+  it("maps the random offset across the slice inside the margins", () => {
+    const slice = weightedSlices()[1];
+    if (!slice) throw new Error("missing slice");
+    const at = (r: number) =>
+      computeTargetRotation({
+        currentRotation: 0,
+        slice,
+        pointerPosition: "right",
+        minFullRotations: 1,
+        random: () => r,
+      }).landingAngle;
+    expect(at(0)).toBeCloseTo(slice.startAngle + slice.sweep * SLICE_MARGIN, 12);
+    expect(at(0.5)).toBeCloseTo(slice.centerAngle, 12);
+    expect(at(0.9999999)).toBeCloseTo(slice.endAngle - slice.sweep * SLICE_MARGIN, 6);
+  });
+
+  it("does not always land dead centre", () => {
+    const slice = weightedSlices()[0];
+    if (!slice) throw new Error("missing slice");
+    const angles = new Set(
+      Array.from({ length: 20 }, () =>
+        computeTargetRotation({ currentRotation: 0, slice, pointerPosition: "top", minFullRotations: 3 })
+          .landingAngle.toFixed(6),
+      ),
+    );
+    expect(angles.size).toBeGreaterThan(1);
+  });
+
+  it.each(POINTERS)(
+    "never lands within 10%% of a slice boundary (%s pointer, random wheels)",
+    (pointer) => {
+      for (let wheel = 0; wheel < 50; wheel++) {
+        const count = 1 + randomInt(40);
+        const slices = computeSlices(
+          normalizeEntries(
+            Array.from({ length: count }, (_, i) => ({ label: `E${i}`, weight: 0.2 + cryptoRandom() * 5 })),
+          ),
+          { equalSlices: wheel % 2 === 0 },
+        );
+        let currentRotation = cryptoRandom() * 50 - 25;
+        for (let spin = 0; spin < 20; spin++) {
+          const slice = slices[randomInt(slices.length)];
+          if (!slice) throw new Error("missing slice");
+          const { rotation } = computeTargetRotation({
+            currentRotation,
+            slice,
+            pointerPosition: pointer,
+            minFullRotations: 5,
+          });
+          const angle = getAngleAtPointer(rotation, pointer);
+          const landed = slices[findSliceIndexAtAngle(slices, angle)];
+          expect(landed?.index).toBe(slice.index);
+          const fromStart = normalizeAngle(angle - slice.startAngle);
+          const fromEnd = slice.sweep - fromStart;
+          const minGap = slice.sweep * SLICE_MARGIN - 1e-9;
+          expect(fromStart).toBeGreaterThanOrEqual(minGap);
+          expect(fromEnd).toBeGreaterThanOrEqual(minGap);
+          currentRotation = rotation;
+        }
+      }
+    },
+  );
+
+  it.each(POINTERS)("round-trips index → rotation → index for every slice (%s pointer)", (pointer) => {
+    const slices = computeSlices(
+      normalizeEntries(Array.from({ length: 1000 }, (_, i) => ({ label: `E${i}`, weight: (i % 3) + 1 }))),
+    );
+    let currentRotation = 0;
+    for (const slice of slices) {
+      const { rotation } = computeTargetRotation({
+        currentRotation,
+        slice,
+        pointerPosition: pointer,
+        minFullRotations: 5,
+      });
+      expect(getIndexAtPointer(slices, rotation, pointer)).toBe(slice.index);
+      currentRotation = rotation;
+    }
+  });
+
+  it("gives a single entry the whole wheel and still keeps the margin", () => {
+    const [slice] = computeSlices(normalizeEntries(["Solo"]));
+    if (!slice) throw new Error("missing slice");
+    const { landingAngle } = computeTargetRotation({
+      currentRotation: 0,
+      slice,
+      pointerPosition: "right",
+      minFullRotations: 5,
+    });
+    expect(landingAngle).toBeGreaterThanOrEqual(TAU * SLICE_MARGIN);
+    expect(landingAngle).toBeLessThanOrEqual(TAU * (1 - SLICE_MARGIN));
   });
 });

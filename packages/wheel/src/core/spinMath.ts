@@ -1,5 +1,5 @@
 import { getWeight } from "./entries";
-import type { EasingName, WheelEntry } from "./types";
+import type { EasingName, PointerPosition, WheelEntry } from "./types";
 
 export const TAU = Math.PI * 2;
 
@@ -43,6 +43,49 @@ export function computeSlices(
   });
 
   return slices;
+}
+
+export const POINTER_ANGLES: Readonly<Record<PointerPosition, number>> = {
+  right: 0,
+  top: (3 * Math.PI) / 2,
+};
+
+export function getPointerAngle(position: PointerPosition): number {
+  return POINTER_ANGLES[position] ?? 0;
+}
+
+export function getAngleAtPointer(rotation: number, pointerPosition: PointerPosition): number {
+  return normalizeAngle(getPointerAngle(pointerPosition) - rotation);
+}
+
+export function findSliceIndexAtAngle(slices: readonly Slice[], angle: number): number {
+  if (slices.length === 0) return -1;
+  const target = normalizeAngle(angle);
+  let low = 0;
+  let high = slices.length - 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    const slice = slices[mid];
+    if (slice && target >= slice.endAngle) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+export function getIndexAtPointer(
+  slices: readonly Slice[],
+  rotation: number,
+  pointerPosition: PointerPosition,
+): number {
+  return findSliceIndexAtAngle(slices, getAngleAtPointer(rotation, pointerPosition));
+}
+
+export function getSliceAtPointer(
+  slices: readonly Slice[],
+  rotation: number,
+  pointerPosition: PointerPosition,
+): Slice | undefined {
+  return slices[getIndexAtPointer(slices, rotation, pointerPosition)];
 }
 
 export type RandomSource = () => number;
@@ -119,4 +162,38 @@ export const EASINGS: Readonly<Record<EasingName, EasingFn>> = {
 
 export function getEasing(name: EasingName): EasingFn {
   return EASINGS[name] ?? easeOutCubic;
+}
+
+export const SLICE_MARGIN = 0.1;
+
+export type TargetRotationOptions = {
+  currentRotation: number;
+  slice: Slice;
+  pointerPosition: PointerPosition;
+  minFullRotations: number;
+  margin?: number;
+  random?: RandomSource;
+};
+
+export type TargetRotation = {
+  rotation: number;
+  landingAngle: number;
+  distance: number;
+};
+
+export function computeTargetRotation({
+  currentRotation,
+  slice,
+  pointerPosition,
+  minFullRotations,
+  margin = SLICE_MARGIN,
+  random = cryptoRandom,
+}: TargetRotationOptions): TargetRotation {
+  const safeMargin = Math.min(0.49, Math.max(0, margin));
+  const offset = safeMargin + random() * (1 - 2 * safeMargin);
+  const landingAngle = slice.startAngle + slice.sweep * offset;
+  const turns = Math.max(0, Math.floor(minFullRotations));
+  const delta = normalizeAngle(getPointerAngle(pointerPosition) - landingAngle - currentRotation);
+  const distance = turns * TAU + delta;
+  return { rotation: currentRotation + distance, landingAngle, distance };
 }

@@ -34,17 +34,31 @@ export {
 
 export {
   EASINGS,
+  POINTER_ANGLES,
+  SLICE_MARGIN,
   TAU,
   computeSlices,
+  computeTargetRotation,
   createEaseOutBack,
   cryptoRandom,
   easeOutBack,
   easeOutCubic,
   easeOutQuart,
+  findSliceIndexAtAngle,
+  getAngleAtPointer,
   getEasing,
+  getIndexAtPointer,
+  getPointerAngle,
+  getSliceAtPointer,
   normalizeAngle,
   pickWeightedEntry,
   pickWeightedIndex,
   randomInt,
 } from "./spinMath";
-export type { EasingFn, RandomSource, Slice } from "./spinMath";
+export type {
+  EasingFn,
+  RandomSource,
+  Slice,
+  TargetRotation,
+  TargetRotationOptions,
+} from "./spinMath";
