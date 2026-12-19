@@ -1,7 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Wheel, type EasingName, type SpinResult, type WheelEntryInput, type WheelHandle } from "wheel-spinner";
+import {
+  Wheel,
+  type EasingName,
+  type RequestWinner,
+  type SpinResult,
+  type WheelEntryInput,
+  type WheelHandle,
+} from "wheel-spinner";
 
 const entries: WheelEntryInput[] = [
   { id: "alice", label: "Alice" },
@@ -16,13 +23,41 @@ const entries: WheelEntryInput[] = [
 
 const easings: EasingName[] = ["easeOutCubic", "easeOutQuart", "easeOutBack"];
 
+type Mode = "client" | "backend" | "backend-error" | "backend-timeout";
+
+const modes: { value: Mode; label: string }[] = [
+  { value: "client", label: "Client picks" },
+  { value: "backend", label: "Fake backend picks (1.5 s)" },
+  { value: "backend-error", label: "Fake backend fails" },
+  { value: "backend-timeout", label: "Fake backend never answers (3 s timeout)" },
+];
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const fakeBackend: Record<Exclude<Mode, "client">, RequestWinner> = {
+  backend: async ({ entries: list }) => {
+    await wait(1500);
+    const pick = list[Math.floor(Math.random() * list.length)];
+    if (!pick) throw new Error("No entries");
+    return pick.id;
+  },
+  "backend-error": async () => {
+    await wait(1200);
+    throw new Error("Fake backend failed");
+  },
+  "backend-timeout": () => new Promise<string>(() => {}),
+};
+
 export function SpinDemo() {
   const wheel = useRef<WheelHandle>(null);
   const [easing, setEasing] = useState<EasingName>("easeOutCubic");
+  const [mode, setMode] = useState<Mode>("client");
   const [status, setStatus] = useState("Click the wheel or press Spin.");
 
   const run = (spin: () => Promise<SpinResult> | undefined) => {
-    spin()?.catch((error: Error) => setStatus(error.name === "AbortError" ? "Stopped." : error.message));
+    spin()?.catch((error: Error) => {
+      if (error.name === "AbortError") setStatus("Stopped.");
+    });
   };
 
   return (
@@ -31,7 +66,10 @@ export function SpinDemo() {
         ref={wheel}
         entries={entries}
         settings={{ easing, spinDurationMs: 4000 }}
-        onSpinStart={() => setStatus("Spinning…")}
+        requestWinner={mode === "client" ? undefined : fakeBackend[mode]}
+        requestTimeoutMs={3000}
+        onSpinStart={() => setStatus(mode === "client" ? "Spinning…" : "Waiting for the backend…")}
+        onError={(error) => setStatus(`Error: ${error.message}`)}
         onSpinEnd={(result) => setStatus(`Winner: ${result.winner.label} (${result.source})`)}
       />
       <div className="flex flex-col gap-4">
@@ -58,6 +96,20 @@ export function SpinDemo() {
             Stop
           </button>
         </div>
+        <label className="flex items-center gap-2 text-sm">
+          Winner
+          <select
+            className="rounded-md border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+            value={mode}
+            onChange={(event) => setMode(event.target.value as Mode)}
+          >
+            {modes.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="flex items-center gap-2 text-sm">
           Easing
           <select

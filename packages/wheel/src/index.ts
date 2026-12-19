@@ -1,3 +1,8 @@
 export * from "./core";
-export { SpinAbortedError, Wheel } from "./wheel/Wheel";
-export type { WheelHandle, WheelProps } from "./wheel/Wheel";
+export {
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  RequestWinnerTimeoutError,
+  SpinAbortedError,
+  Wheel,
+} from "./wheel/Wheel";
+export type { RequestWinner, WheelHandle, WheelProps } from "./wheel/Wheel";

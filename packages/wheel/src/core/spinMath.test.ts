@@ -14,10 +14,15 @@ import {
   easeOutBackPeak,
   findSliceIndexAtAngle,
   getAngleAtPointer,
+  getCruiseOffset,
+  getCruiseSpeed,
   getEasing,
+  getHandoffDuration,
   getIndexAtPointer,
+  getInitialSlope,
   getMaxOvershootAngle,
   getPointerAngle,
+  getRampDuration,
   getSliceAtPointer,
   normalizeAngle,
   pickWeightedEntry,
@@ -464,5 +469,51 @@ describe("landing easing", () => {
   it("caps overshoot at 15 degrees or half the slice", () => {
     expect(getMaxOvershootAngle({ sweep: TAU })).toBeCloseTo(TAU / 24, 12);
     expect(getMaxOvershootAngle({ sweep: 0.1 })).toBeCloseTo(0.05, 12);
+  });
+});
+
+describe("cruise and handoff", () => {
+  it("measures the starting slope of each easing", () => {
+    expect(getInitialSlope(EASINGS.easeOutCubic)).toBeCloseTo(3, 3);
+    expect(getInitialSlope(EASINGS.easeOutQuart)).toBeCloseTo(4, 3);
+    expect(getInitialSlope(createEaseOutBack(0.5))).toBeCloseTo(3.5, 3);
+  });
+
+  it("cruises at the opening speed of a normal spin", () => {
+    const settings = { spinDurationMs: 5000, minFullRotations: 5 };
+    const speed = getCruiseSpeed(settings, EASINGS.easeOutCubic);
+    expect(speed).toBeCloseTo((3 * (5 * TAU + Math.PI)) / 5000, 4);
+  });
+
+  it("ramps up smoothly, then moves at constant speed", () => {
+    const speed = 0.01;
+    const ramp = 400;
+    expect(getCruiseOffset(0, speed, ramp)).toBe(0);
+    expect(getCruiseOffset(200, speed, ramp)).toBeCloseTo(0.5, 12);
+    expect(getCruiseOffset(400, speed, ramp)).toBeCloseTo(2, 12);
+    expect(getCruiseOffset(1400, speed, ramp)).toBeCloseTo(12, 12);
+    const velocity = (t: number) => (getCruiseOffset(t + 0.01, speed, ramp) - getCruiseOffset(t, speed, ramp)) / 0.01;
+    expect(velocity(100)).toBeLessThan(velocity(300));
+    expect(velocity(500)).toBeCloseTo(speed, 6);
+    expect(velocity(5000)).toBeCloseTo(speed, 6);
+    expect(getCruiseOffset(100, speed, 0)).toBeCloseTo(1, 12);
+  });
+
+  it("caps the ramp at 600 ms", () => {
+    expect(getRampDuration(1000)).toBe(150);
+    expect(getRampDuration(30000)).toBe(600);
+  });
+
+  it("chooses a landing duration whose opening speed matches the cruise speed", () => {
+    for (const name of ["easeOutCubic", "easeOutQuart", "easeOutBack"] as const) {
+      const distance = 5 * TAU + 2;
+      const easing = createLandingEasing(name, distance, 0.2);
+      const speed = 0.0123;
+      const duration = getHandoffDuration(distance, speed, easing);
+      const h = 1e-6;
+      const openingSpeed = (distance * (easing(h) - easing(0))) / (h * duration);
+      expect(openingSpeed).toBeCloseTo(speed, 6);
+    }
+    expect(getHandoffDuration(10, 0, EASINGS.easeOutCubic)).toBe(0);
   });
 });

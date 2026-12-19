@@ -12,10 +12,7 @@ import { createSpinId, getActiveEntries, normalizeEntries } from "../core/entrie
 import { mergeSettings } from "../core/settings";
 import {
   computeSlices,
-  computeTargetRotation,
-  createLandingEasing,
   getIndexAtPointer,
-  getMaxOvershootAngle,
   normalizeAngle,
   pickWeightedEntry,
   type Slice,
@@ -30,12 +27,16 @@ import type {
   WheelSettingsInput,
 } from "../core/types";
 import { drawWheel } from "./drawWheel";
-import { runAnimation, type AnimationHandle } from "./runAnimation";
+import { SpinMotion } from "./spinMotion";
 import { useDevicePixelRatio } from "./useDevicePixelRatio";
 import { useElementSize } from "./useElementSize";
 import { useImages } from "./useImages";
 
-export const REDUCED_MOTION_FADE_MS = 400;
+export { REDUCED_MOTION_FADE_MS } from "./spinMotion";
+
+export const DEFAULT_REQUEST_TIMEOUT_MS = 8000;
+
+export type RequestWinner = (context: SpinContext) => Promise<string>;
 
 export type WheelHandle = {
   spin(): Promise<SpinResult>;
@@ -48,6 +49,8 @@ export type WheelProps = {
   entries: readonly WheelEntryInput[];
   settings?: WheelSettingsInput;
   controlled?: boolean;
+  requestWinner?: RequestWinner;
+  requestTimeoutMs?: number;
   spinOnClick?: boolean;
   size?: number;
   className?: string;
@@ -62,11 +65,24 @@ type ActiveSpin = {
   abort: () => void;
 };
 
+type Choice = { entry: WheelEntry; index: number };
+
 export class SpinAbortedError extends Error {
   constructor() {
     super("Spin stopped");
     this.name = "AbortError";
   }
+}
+
+export class RequestWinnerTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`requestWinner did not answer within ${ms} ms`);
+    this.name = "TimeoutError";
+  }
+}
+
+function toError(value: unknown): Error {
+  return value instanceof Error ? value : new Error(String(value));
 }
 
 function prefersReducedMotion(): boolean {
@@ -75,6 +91,12 @@ function prefersReducedMotion(): boolean {
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
+}
+
+function findChoice(entries: readonly WheelEntry[], entryId: string): Choice | Error {
+  const index = entries.findIndex((entry) => entry.id === entryId);
+  const entry = entries[index];
+  return entry ? { entry, index } : new Error(`No active entry with id "${entryId}"`);
 }
 
 function useLatest<T>(value: T) {
@@ -90,6 +112,8 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
     entries,
     settings,
     controlled = false,
+    requestWinner,
+    requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
     spinOnClick = true,
     size: fixedSize,
     className,
@@ -143,6 +167,7 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
   const activeRef = useLatest(active);
   const settingsRef = useLatest<WheelSettings>(merged);
   const controlledRef = useLatest(controlled);
+  const requestRef = useLatest({ requestWinner, requestTimeoutMs });
   const callbacksRef = useLatest({ onSpinStart, onSpinEnd, onError });
 
   useEffect(() => {
@@ -164,31 +189,28 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
     [callbacksRef],
   );
 
-  const startSpin = useCallback(
-    (choose: (entries: WheelEntry[]) => { entry: WheelEntry; index: number } | Error, source: SpinSource) => {
+  const runSpin = useCallback(
+    (source: SpinSource, pickNow: ((list: WheelEntry[]) => Choice | Error) | null) => {
       if (spinRef.current) return spinRef.current.promise;
 
       const spinEntries = activeRef.current;
       const spinSlices = slicesRef.current;
       const spinSettings = settingsRef.current;
+      const { requestWinner: request, requestTimeoutMs: timeoutMs } = requestRef.current;
       if (spinEntries.length === 0) return fail(new Error("There are no entries to spin"));
 
-      const choice = choose(spinEntries);
-      if (choice instanceof Error) return fail(choice);
-      const slice = spinSlices[choice.index];
-      if (!slice) return fail(new Error("The chosen entry is not on the wheel"));
+      let immediate: Choice | null = null;
+      if (pickNow) {
+        const choice = pickNow(spinEntries);
+        if (choice instanceof Error) return fail(choice);
+        immediate = choice;
+      } else if (!request) {
+        return fail(new Error("No winner was chosen and no requestWinner was provided"));
+      }
 
       const spinId = createSpinId();
       const startedAt = Date.now();
-      const fromRotation = normalizeAngle(rotationRef.current);
-      rotationRef.current = fromRotation;
-
-      const target = computeTargetRotation({
-        currentRotation: fromRotation,
-        slice,
-        pointerPosition: spinSettings.pointerPosition,
-        minFullRotations: spinSettings.minFullRotations,
-      });
+      rotationRef.current = normalizeAngle(rotationRef.current);
 
       let resolve: (result: SpinResult) => void = () => {};
       let reject: (error: Error) => void = () => {};
@@ -197,101 +219,126 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
         reject = rej;
       });
 
-      let animation: AnimationHandle | null = null;
       const canvas = canvasRef.current;
+      const motion = new SpinMotion({
+        from: rotationRef.current,
+        slices: spinSlices,
+        settings: spinSettings,
+        reducedMotion: prefersReducedMotion(),
+        onRotate: (rotation) => {
+          rotationRef.current = rotation;
+          paintRef.current(spinSlices, rotation);
+        },
+        onFade: (opacity) => {
+          if (canvas) canvas.style.opacity = opacity >= 1 ? "" : String(opacity);
+        },
+      });
 
-      const finish = () => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const cleanUp = () => {
+        if (timer !== undefined) clearTimeout(timer);
         spinRef.current = null;
         setIsSpinning(false);
         if (canvas) canvas.style.opacity = "";
       };
 
-      const complete = () => {
-        rotationRef.current = target.rotation;
-        paintRef.current(spinSlices, target.rotation);
-        finish();
-        const landedIndex = getIndexAtPointer(spinSlices, target.rotation, spinSettings.pointerPosition);
-        if (landedIndex !== choice.index) {
-          const error = new Error("The wheel stopped on a different entry than the winner");
+      const failSpin = (error: Error) => {
+        if (settled) return;
+        settled = true;
+        if (timer !== undefined) clearTimeout(timer);
+        void motion.coastToStop().then(() => {
+          cleanUp();
           callbacksRef.current.onError?.(error);
           reject(error);
-          return;
-        }
-        const result: SpinResult = {
-          winner: choice.entry,
-          index: choice.index,
-          spinId,
-          startedAt,
-          endedAt: Date.now(),
-          source,
-        };
-        callbacksRef.current.onSpinEnd?.(result);
-        resolve(result);
+        });
       };
 
-      if (prefersReducedMotion()) {
-        let swapped = false;
-        animation = runAnimation({
-          durationMs: REDUCED_MOTION_FADE_MS,
-          onFrame: (progress) => {
-            if (!swapped && progress >= 0.5) {
-              swapped = true;
-              rotationRef.current = target.rotation;
-              paintRef.current(spinSlices, target.rotation);
-            }
-            if (canvas) canvas.style.opacity = String(Math.abs(1 - progress * 2));
-          },
-          onComplete: complete,
+      const landOn = (choice: Choice) => {
+        void motion.land(choice.index).then((finalRotation) => {
+          if (settled) return;
+          settled = true;
+          cleanUp();
+          const landed = getIndexAtPointer(spinSlices, finalRotation, spinSettings.pointerPosition);
+          if (landed !== choice.index) {
+            const error = new Error("The wheel stopped on a different entry than the winner");
+            callbacksRef.current.onError?.(error);
+            reject(error);
+            return;
+          }
+          const result: SpinResult = {
+            winner: choice.entry,
+            index: choice.index,
+            spinId,
+            startedAt,
+            endedAt: Date.now(),
+            source,
+          };
+          callbacksRef.current.onSpinEnd?.(result);
+          resolve(result);
         });
-      } else {
-        const easing = createLandingEasing(
-          spinSettings.easing,
-          target.distance,
-          getMaxOvershootAngle(slice),
-        );
-        animation = runAnimation({
-          durationMs: spinSettings.spinDurationMs,
-          onFrame: (progress) => {
-            const rotation = fromRotation + target.distance * easing(progress);
-            rotationRef.current = rotation;
-            paintRef.current(spinSlices, rotation);
-          },
-          onComplete: complete,
-        });
-      }
+      };
 
       spinRef.current = {
         promise,
         abort: () => {
-          animation?.cancel();
-          finish();
+          if (settled) return;
+          settled = true;
+          motion.cancel();
+          cleanUp();
           paintRef.current(slicesRef.current, rotationRef.current);
           reject(new SpinAbortedError());
         },
       };
       setIsSpinning(true);
-      callbacksRef.current.onSpinStart?.({ spinId, entries: spinEntries });
+
+      const context: SpinContext = { spinId, entries: spinEntries };
+      callbacksRef.current.onSpinStart?.(context);
+      if (settled) return promise;
+
+      if (immediate) {
+        landOn(immediate);
+        return promise;
+      }
+
+      motion.startCruise();
+      timer = setTimeout(() => failSpin(new RequestWinnerTimeoutError(timeoutMs)), timeoutMs);
+
+      let answer: Promise<string>;
+      try {
+        answer = Promise.resolve(request?.(context) ?? Promise.reject(new Error("No requestWinner")));
+      } catch (error) {
+        answer = Promise.reject(toError(error));
+      }
+      answer.then(
+        (entryId) => {
+          if (settled) return;
+          if (timer !== undefined) clearTimeout(timer);
+          const choice = findChoice(spinEntries, String(entryId));
+          if (choice instanceof Error) failSpin(choice);
+          else landOn(choice);
+        },
+        (error: unknown) => failSpin(toError(error)),
+      );
+
       return promise;
     },
-    [activeRef, slicesRef, settingsRef, paintRef, callbacksRef, fail],
+    [activeRef, slicesRef, settingsRef, requestRef, paintRef, callbacksRef, fail],
   );
 
   const spin = useCallback(() => {
     if (spinRef.current) return spinRef.current.promise;
+    if (requestRef.current.requestWinner) return runSpin("controlled", null);
     if (controlledRef.current) {
-      return fail(new Error("This wheel is controlled: use spinTo(entryId) to choose the winner"));
+      return fail(new Error("This wheel is controlled: use spinTo(entryId) or requestWinner"));
     }
-    return startSpin((list) => pickWeightedEntry(list), "client-random");
-  }, [controlledRef, fail, startSpin]);
+    return runSpin("client-random", (list) => pickWeightedEntry(list));
+  }, [requestRef, controlledRef, fail, runSpin]);
 
   const spinTo = useCallback(
-    (entryId: string) =>
-      startSpin((list) => {
-        const index = list.findIndex((entry) => entry.id === entryId);
-        const entry = list[index];
-        return entry ? { entry, index } : new Error(`No active entry with id "${entryId}"`);
-      }, "controlled"),
-    [startSpin],
+    (entryId: string) => runSpin("controlled", (list) => findChoice(list, entryId)),
+    [runSpin],
   );
 
   const stop = useCallback(() => {
@@ -311,16 +358,18 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
     [spin, spinTo, stop],
   );
 
+  const canClickSpin = spinOnClick && (!controlled || Boolean(requestWinner));
+
   const handleClick = useCallback(() => {
-    if (!spinOnClick || controlled) return;
+    if (!canClickSpin) return;
     spin().catch(() => {});
-  }, [spinOnClick, controlled, spin]);
+  }, [canClickSpin, spin]);
 
   const label =
     active.length === 0
       ? "Empty wheel"
       : `Wheel with ${active.length} ${active.length === 1 ? "entry" : "entries"}`;
-  const clickable = spinOnClick && !controlled && active.length > 0;
+  const clickable = canClickSpin && active.length > 0;
 
   return (
     <div

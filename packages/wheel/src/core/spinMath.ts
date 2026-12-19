@@ -228,3 +228,32 @@ export function computeTargetRotation({
   const distance = turns * TAU + delta;
   return { rotation: currentRotation + distance, landingAngle, distance };
 }
+
+export function getInitialSlope(easing: EasingFn): number {
+  const step = 1e-6;
+  return (easing(step) - easing(0)) / step;
+}
+
+export function getCruiseSpeed(
+  settings: { spinDurationMs: number; minFullRotations: number },
+  easing: EasingFn,
+): number {
+  const typicalDistance = Math.max(1, settings.minFullRotations) * TAU + Math.PI;
+  return (getInitialSlope(easing) * typicalDistance) / Math.max(1, settings.spinDurationMs);
+}
+
+export function getRampDuration(spinDurationMs: number): number {
+  return Math.min(600, Math.max(0, spinDurationMs) * 0.15);
+}
+
+export function getCruiseOffset(elapsedMs: number, speed: number, rampMs: number): number {
+  const t = Math.max(0, elapsedMs);
+  if (rampMs <= 0) return speed * t;
+  if (t <= rampMs) return (speed * t * t) / (2 * rampMs);
+  return (speed * rampMs) / 2 + speed * (t - rampMs);
+}
+
+export function getHandoffDuration(distance: number, speed: number, easing: EasingFn): number {
+  if (!(speed > 0) || !(distance > 0)) return 0;
+  return (getInitialSlope(easing) * distance) / speed;
+}
