@@ -8,18 +8,22 @@ import {
   computeSlices,
   computeTargetRotation,
   createEaseOutBack,
+  createLandingEasing,
   cryptoRandom,
   easeOutBack,
+  easeOutBackPeak,
   findSliceIndexAtAngle,
   getAngleAtPointer,
   getEasing,
   getIndexAtPointer,
+  getMaxOvershootAngle,
   getPointerAngle,
   getSliceAtPointer,
   normalizeAngle,
   pickWeightedEntry,
   pickWeightedIndex,
   randomInt,
+  solveBackOvershoot,
   type RandomSource,
 } from "./spinMath";
 
@@ -424,5 +428,41 @@ describe("computeTargetRotation", () => {
     });
     expect(landingAngle).toBeGreaterThanOrEqual(TAU * SLICE_MARGIN);
     expect(landingAngle).toBeLessThanOrEqual(TAU * (1 - SLICE_MARGIN));
+  });
+});
+
+describe("landing easing", () => {
+  const peakOf = (fn: (t: number) => number) =>
+    Math.max(...Array.from({ length: 4001 }, (_, i) => fn(i / 4000)));
+
+  it("matches the closed-form easeOutBack peak", () => {
+    expect(1 + easeOutBackPeak(1.70158)).toBeCloseTo(peakOf(easeOutBack), 4);
+  });
+
+  it("solves the overshoot constant for a wanted peak", () => {
+    for (const fraction of [0.001, 0.01, 0.1, 0.5]) {
+      expect(easeOutBackPeak(solveBackOvershoot(fraction))).toBeCloseTo(fraction, 9);
+    }
+    expect(solveBackOvershoot(0)).toBe(0);
+    expect(solveBackOvershoot(Number.NaN)).toBe(0);
+  });
+
+  it("limits the back overshoot to the given angle", () => {
+    const distance = 5 * TAU + 1;
+    const maxOvershoot = 0.2;
+    const easing = createLandingEasing("easeOutBack", distance, maxOvershoot);
+    const overshootAngle = (peakOf(easing) - 1) * distance;
+    expect(overshootAngle).toBeGreaterThan(0);
+    expect(overshootAngle).toBeLessThanOrEqual(maxOvershoot + 1e-3);
+    expect(easing(1)).toBeCloseTo(1, 12);
+  });
+
+  it("returns the plain easing for non-back curves", () => {
+    expect(createLandingEasing("easeOutQuart", 10, 1)).toBe(EASINGS.easeOutQuart);
+  });
+
+  it("caps overshoot at 15 degrees or half the slice", () => {
+    expect(getMaxOvershootAngle({ sweep: TAU })).toBeCloseTo(TAU / 24, 12);
+    expect(getMaxOvershootAngle({ sweep: 0.1 })).toBeCloseTo(0.05, 12);
   });
 });

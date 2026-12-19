@@ -154,6 +154,24 @@ export function createEaseOutBack(overshoot = 1.70158): EasingFn {
 
 export const easeOutBack: EasingFn = createEaseOutBack();
 
+export function easeOutBackPeak(overshoot: number): number {
+  const c = Math.max(0, overshoot);
+  return (4 * c ** 3) / (27 * (c + 1) ** 2);
+}
+
+export function solveBackOvershoot(peakFraction: number): number {
+  if (!(peakFraction > 0)) return 0;
+  let low = 0;
+  let high = 1;
+  while (easeOutBackPeak(high) < peakFraction && high < 1e6) high *= 2;
+  for (let i = 0; i < 60; i++) {
+    const mid = (low + high) / 2;
+    if (easeOutBackPeak(mid) < peakFraction) low = mid;
+    else high = mid;
+  }
+  return (low + high) / 2;
+}
+
 export const EASINGS: Readonly<Record<EasingName, EasingFn>> = {
   easeOutCubic,
   easeOutQuart,
@@ -162,6 +180,19 @@ export const EASINGS: Readonly<Record<EasingName, EasingFn>> = {
 
 export function getEasing(name: EasingName): EasingFn {
   return EASINGS[name] ?? easeOutCubic;
+}
+
+export function createLandingEasing(
+  name: EasingName,
+  distance: number,
+  maxOvershootAngle: number,
+): EasingFn {
+  if (name !== "easeOutBack" || !(distance > 0)) return getEasing(name);
+  return createEaseOutBack(solveBackOvershoot(Math.max(0, maxOvershootAngle) / distance));
+}
+
+export function getMaxOvershootAngle(slice: Pick<Slice, "sweep">): number {
+  return Math.min(TAU / 24, slice.sweep * 0.5);
 }
 
 export const SLICE_MARGIN = 0.1;

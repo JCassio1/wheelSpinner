@@ -1,0 +1,259 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { createRef } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { normalizeEntries } from "../core/entries";
+import type { SpinResult, WheelEntryInput, WheelSettingsInput } from "../core/types";
+import { REDUCED_MOTION_FADE_MS, Wheel, type WheelHandle, type WheelProps } from "./Wheel";
+
+const ENTRIES: WheelEntryInput[] = [
+  { id: "a", label: "Alice" },
+  { id: "b", label: "Bob", weight: 3 },
+  { id: "c", label: "Carol" },
+  { id: "off", label: "Off", disabled: true },
+];
+const SETTINGS: WheelSettingsInput = { spinDurationMs: 1000 };
+
+const setup = (props: Partial<WheelProps> = {}) => {
+  const ref = createRef<WheelHandle>();
+  const onSpinStart = vi.fn();
+  const onSpinEnd = vi.fn();
+  const onError = vi.fn();
+  render(
+    <Wheel
+      ref={ref}
+      entries={ENTRIES}
+      settings={SETTINGS}
+      size={300}
+      onSpinStart={onSpinStart}
+      onSpinEnd={onSpinEnd}
+      onError={onError}
+      {...props}
+    />,
+  );
+  const handle = () => {
+    if (!ref.current) throw new Error("no handle");
+    return ref.current;
+  };
+  return { handle, onSpinStart, onSpinEnd, onError };
+};
+
+const finishAnimation = async (ms = 1500) => {
+  await act(async () => {
+    vi.advanceTimersByTime(ms);
+  });
+};
+
+const settle = async <T,>(promise: Promise<T>) => {
+  const outcome = promise.then(
+    (value) => ({ ok: true as const, value }),
+    (error: Error) => ({ ok: false as const, error }),
+  );
+  await finishAnimation();
+  return outcome;
+};
+
+const mockReducedMotion = (reduce: boolean) => {
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+    matches: reduce && query.includes("prefers-reduced-motion"),
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  }));
+};
+
+describe("Wheel spinning", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance", "Date", "setTimeout"],
+    });
+    mockReducedMotion(false);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("spin() calls onSpinEnd once with the winner it resolves", async () => {
+    const { handle, onSpinStart, onSpinEnd } = setup();
+    let promise!: Promise<SpinResult>;
+    act(() => {
+      promise = handle().spin();
+    });
+    expect(handle().isSpinning).toBe(true);
+    const outcome = await settle(promise);
+    if (!outcome.ok) throw outcome.error;
+    const result = outcome.value;
+
+    expect(onSpinStart).toHaveBeenCalledTimes(1);
+    expect(onSpinStart.mock.calls[0]?.[0]).toMatchObject({ spinId: result.spinId });
+    expect(onSpinStart.mock.calls[0]?.[0].entries.map((e: { id: string }) => e.id)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(onSpinEnd).toHaveBeenCalledTimes(1);
+    expect(onSpinEnd).toHaveBeenCalledWith(result);
+    expect(["a", "b", "c"]).toContain(result.winner.id);
+    expect(result.source).toBe("client-random");
+    expect(result.endedAt).toBeGreaterThanOrEqual(result.startedAt + 1000);
+    expect(handle().isSpinning).toBe(false);
+  });
+
+  it("spin() picks with crypto, not Math.random", async () => {
+    const mathRandom = vi.spyOn(Math, "random");
+    const { handle } = setup();
+    let promise!: Promise<SpinResult>;
+    act(() => {
+      promise = handle().spin();
+    });
+    await settle(promise);
+    expect(mathRandom).not.toHaveBeenCalled();
+  });
+
+  it.each(["a", "b", "c"])("spinTo(%s) lands exactly on the requested entry", async (id) => {
+    for (const pointerPosition of ["right", "top"] as const) {
+      const { handle, onSpinEnd } = setup({ settings: { ...SETTINGS, pointerPosition } });
+      let promise!: Promise<SpinResult>;
+      act(() => {
+        promise = handle().spinTo(id);
+      });
+      const outcome = await settle(promise);
+      if (!outcome.ok) throw outcome.error;
+      expect(outcome.value.winner.id).toBe(id);
+      expect(outcome.value.source).toBe("controlled");
+      expect(onSpinEnd).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("ignores a second spin while one is running", async () => {
+    const { handle, onSpinStart, onSpinEnd } = setup();
+    let first!: Promise<SpinResult>;
+    let second!: Promise<SpinResult>;
+    act(() => {
+      first = handle().spin();
+      second = handle().spinTo("a");
+    });
+    expect(second).toBe(first);
+    await settle(first);
+    expect(onSpinStart).toHaveBeenCalledTimes(1);
+    expect(onSpinEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("stop() cancels the spin without reporting a winner", async () => {
+    const { handle, onSpinEnd, onError } = setup();
+    let promise!: Promise<SpinResult>;
+    act(() => {
+      promise = handle().spin();
+    });
+    const outcome = promise.catch((error: Error) => error);
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+      handle().stop();
+    });
+    const error = await outcome;
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).name).toBe("AbortError");
+    expect(handle().isSpinning).toBe(false);
+    await finishAnimation();
+    expect(onSpinEnd).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("can spin again after a spin finishes", async () => {
+    const { handle, onSpinEnd } = setup();
+    for (const id of ["c", "a"]) {
+      let promise!: Promise<SpinResult>;
+      act(() => {
+        promise = handle().spinTo(id);
+      });
+      const outcome = await settle(promise);
+      if (!outcome.ok) throw outcome.error;
+      expect(outcome.value.winner.id).toBe(id);
+    }
+    expect(onSpinEnd).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects and calls onError when there are no entries", async () => {
+    const { handle, onError, onSpinStart } = setup({ entries: [] });
+    await expect(handle().spin()).rejects.toThrow("no entries");
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onSpinStart).not.toHaveBeenCalled();
+  });
+
+  it("rejects spinTo for an unknown or disabled id", async () => {
+    const { handle, onError } = setup();
+    await expect(handle().spinTo("nope")).rejects.toThrow('"nope"');
+    await expect(handle().spinTo("off")).rejects.toThrow('"off"');
+    expect(onError).toHaveBeenCalledTimes(2);
+  });
+
+  it("always lands a single entry", async () => {
+    const { handle } = setup({ entries: ["Solo"] });
+    let promise!: Promise<SpinResult>;
+    act(() => {
+      promise = handle().spin();
+    });
+    const outcome = await settle(promise);
+    if (!outcome.ok) throw outcome.error;
+    expect(outcome.value.winner).toEqual(normalizeEntries(["Solo"])[0]);
+  });
+
+  it("refuses spin() in controlled mode but allows spinTo()", async () => {
+    const { handle, onError } = setup({ controlled: true });
+    await expect(handle().spin()).rejects.toThrow("controlled");
+    expect(onError).toHaveBeenCalledTimes(1);
+    let promise!: Promise<SpinResult>;
+    act(() => {
+      promise = handle().spinTo("b");
+    });
+    const outcome = await settle(promise);
+    expect(outcome.ok && outcome.value.winner.id).toBe("b");
+  });
+
+  it("spins when the wheel is clicked, and ignores double clicks", async () => {
+    const { onSpinStart, onSpinEnd } = setup();
+    const canvas = screen.getByRole("img");
+    fireEvent.click(canvas);
+    fireEvent.click(canvas);
+    expect(onSpinStart).toHaveBeenCalledTimes(1);
+    await finishAnimation();
+    expect(onSpinEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not spin on click when spinOnClick is false", () => {
+    const { onSpinStart } = setup({ spinOnClick: false });
+    fireEvent.click(screen.getByRole("img"));
+    expect(onSpinStart).not.toHaveBeenCalled();
+  });
+
+  it("marks itself busy while spinning", async () => {
+    const { handle } = setup();
+    const container = screen.getByRole("img").parentElement;
+    let promise!: Promise<SpinResult>;
+    act(() => {
+      promise = handle().spin();
+    });
+    expect(container).toHaveAttribute("aria-busy", "true");
+    await settle(promise);
+    expect(container).toHaveAttribute("aria-busy", "false");
+  });
+
+  it("uses a short fade with the same result when reduced motion is preferred", async () => {
+    mockReducedMotion(true);
+    const { handle, onSpinEnd } = setup({ settings: { spinDurationMs: 20000 } });
+    let promise!: Promise<SpinResult>;
+    act(() => {
+      promise = handle().spinTo("c");
+    });
+    const outcome = promise.then((r) => r);
+    await act(async () => {
+      vi.advanceTimersByTime(REDUCED_MOTION_FADE_MS + 50);
+    });
+    expect((await outcome).winner.id).toBe("c");
+    expect(onSpinEnd).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("img").style.opacity).toBe("");
+  });
+});

@@ -1,4 +1,5 @@
 import { Wheel } from "wheel-spinner";
+import { SpinDemo } from "./SpinDemo";
 
 const names = ["Alice", "Bob", "Carol", "Dave", "Eve", "Frank", "Grace", "Heidi", "Ivan"];
 
@@ -18,9 +19,11 @@ export default function Home() {
       <header className="flex flex-col gap-2">
         <h1 className="text-3xl font-semibold tracking-tight">Wheel Spinner</h1>
         <p className="text-zinc-600 dark:text-zinc-400">
-          Static rendering preview. Spinning arrives in the next step.
+          Spin the wheel, land on a chosen entry, or stop it mid-spin.
         </p>
       </header>
+      <SpinDemo />
+      <h2 className="text-xl font-semibold tracking-tight">Rendering</h2>
       <section className="grid gap-8 md:grid-cols-3">
         <figure className="flex flex-col gap-2">
           <Wheel entries={names} />

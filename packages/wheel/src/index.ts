@@ -1,3 +1,3 @@
 export * from "./core";
-export { Wheel } from "./wheel/Wheel";
-export type { WheelProps } from "./wheel/Wheel";
+export { SpinAbortedError, Wheel } from "./wheel/Wheel";
+export type { WheelHandle, WheelProps } from "./wheel/Wheel";
