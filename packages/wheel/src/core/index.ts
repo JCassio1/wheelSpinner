@@ -31,3 +31,20 @@ export {
   parseEntryLine,
   serializeEntries,
 } from "./entries";
+
+export {
+  EASINGS,
+  TAU,
+  computeSlices,
+  createEaseOutBack,
+  cryptoRandom,
+  easeOutBack,
+  easeOutCubic,
+  easeOutQuart,
+  getEasing,
+  normalizeAngle,
+  pickWeightedEntry,
+  pickWeightedIndex,
+  randomInt,
+} from "./spinMath";
+export type { EasingFn, RandomSource, Slice } from "./spinMath";
