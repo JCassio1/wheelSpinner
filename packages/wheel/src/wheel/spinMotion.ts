@@ -1,6 +1,7 @@
 import {
   computeTargetRotation,
   createLandingEasing,
+  createSpinUpProfile,
   easeOutCubic,
   getCruiseOffset,
   getCruiseSpeed,
@@ -9,6 +10,7 @@ import {
   getInitialSlope,
   getMaxOvershootAngle,
   getRampDuration,
+  getSpinUpDuration,
   type EasingFn,
   type Slice,
 } from "../core/spinMath";
@@ -150,10 +152,14 @@ export class SpinMotion {
       return;
     }
 
-    const easing = createLandingEasing(settings.easing, target.distance, getMaxOvershootAngle(slice));
+    const landing = createLandingEasing(settings.easing, target.distance, getMaxOvershootAngle(slice));
     const speed = this.currentSpeed(time);
     const duration =
-      speed > 0 ? getHandoffDuration(target.distance, speed, easing) : settings.spinDurationMs;
+      speed > 0 ? getHandoffDuration(target.distance, speed, landing) : settings.spinDurationMs;
+    const easing =
+      speed > 0
+        ? landing
+        : createSpinUpProfile(landing, getSpinUpDuration(duration) / Math.max(1, duration));
 
     this.mode = {
       kind: "glide",

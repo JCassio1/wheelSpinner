@@ -3,7 +3,11 @@ import { normalizeEntries } from "../core/entries";
 import { DEFAULT_SETTINGS, mergeSettings } from "../core/settings";
 import { computeSlices } from "../core/spinMath";
 import {
+  BLUR_STEP_RADIANS,
+  drawCachedWheel,
   drawWheel,
+  getBlurAngles,
+  MAX_BLUR_SAMPLES,
   getLabelFontSize,
   getSliceColor,
   getWheelLayout,
@@ -133,5 +137,56 @@ describe("drawWheel", () => {
     });
     expect(calls(ctx.clearRect)).toHaveLength(1);
     expect(calls(ctx.arc)).toHaveLength(0);
+  });
+});
+
+describe("motion blur", () => {
+  it("uses a single sample when the wheel barely moves", () => {
+    expect(getBlurAngles(1, 1)).toEqual([1]);
+    expect(getBlurAngles(1, 1 + BLUR_STEP_RADIANS / 2)).toEqual([1 + BLUR_STEP_RADIANS / 2]);
+  });
+
+  it("spreads samples evenly between the last and current angle, ending on the current one", () => {
+    const angles = getBlurAngles(0, BLUR_STEP_RADIANS * 4);
+    expect(angles).toHaveLength(4);
+    expect(angles.at(-1)).toBeCloseTo(BLUR_STEP_RADIANS * 4, 12);
+    expect(angles[0]).toBeCloseTo(BLUR_STEP_RADIANS, 12);
+  });
+
+  it("caps the number of samples", () => {
+    expect(getBlurAngles(0, 10)).toHaveLength(MAX_BLUR_SAMPLES);
+  });
+
+  it("draws the cached face once per sample with averaging alpha", () => {
+    const ctx = makeContext();
+    const face = document.createElement("canvas");
+    const alphas: number[] = [];
+    (ctx.drawImage as unknown as Mock).mockImplementation(() => alphas.push(ctx.globalAlpha));
+    drawCachedWheel(ctx, {
+      face,
+      size: 300,
+      angles: [0.1, 0.2, 0.3],
+      settings: DEFAULT_SETTINGS,
+    });
+    expect(calls(ctx.drawImage).filter((c) => c[0] === face)).toHaveLength(3);
+    expect(alphas).toEqual([1, 1 / 2, 1 / 3]);
+    expect(ctx.globalAlpha).toBe(1);
+  });
+});
+
+describe("pointer deflection", () => {
+  it("rotates the pointer around its outer pivot when deflected", () => {
+    const still = makeContext();
+    drawCachedWheel(still, { face: document.createElement("canvas"), size: 300, angles: [0], settings: DEFAULT_SETTINGS });
+    const pushed = makeContext();
+    drawCachedWheel(pushed, {
+      face: document.createElement("canvas"),
+      size: 300,
+      angles: [0],
+      settings: DEFAULT_SETTINGS,
+      pointerDeflection: 0.3,
+    });
+    expect(calls(pushed.rotate).some((c) => c[0] === -0.3)).toBe(true);
+    expect(calls(still.rotate).some((c) => c[0] === -0.3)).toBe(false);
   });
 });

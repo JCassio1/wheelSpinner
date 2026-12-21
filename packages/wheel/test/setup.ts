@@ -2,6 +2,10 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
+vi.mock("canvas-confetti", () => ({
+  default: Object.assign(vi.fn(), { reset: vi.fn() }),
+}));
+
 afterEach(() => {
   cleanup();
 });

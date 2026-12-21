@@ -41,10 +41,14 @@ export {
   computeTargetRotation,
   createEaseOutBack,
   createLandingEasing,
+  createFrictionEasing,
+  createSpinUpProfile,
   cryptoRandom,
   easeOutBack,
   easeOutBackPeak,
   easeOutCubic,
+  FRICTION_DRAG,
+  natural,
   easeOutQuart,
   findSliceIndexAtAngle,
   getAngleAtPointer,
@@ -57,6 +61,7 @@ export {
   getMaxOvershootAngle,
   getPointerAngle,
   getRampDuration,
+  getSpinUpDuration,
   getSliceAtPointer,
   normalizeAngle,
   pickWeightedEntry,
@@ -74,3 +79,14 @@ export type {
 
 export { contrastRatio, getContrastTextColor, parseColor, relativeLuminance } from "./color";
 export type { Rgb } from "./color";
+
+export {
+  duplicateKey,
+  hasDuplicateEntries,
+  removeDuplicateEntries,
+  shuffleEntries,
+  sortEntries,
+} from "./listOps";
+export type { SortDirection } from "./listOps";
+
+export { DEFAULT_TICK_URL } from "./sounds";

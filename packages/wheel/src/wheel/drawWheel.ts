@@ -185,12 +185,22 @@ function drawHub(
   }
 }
 
-function drawPointer(ctx: CanvasRenderingContext2D, layout: WheelLayout, angle: number): void {
+function drawPointer(
+  ctx: CanvasRenderingContext2D,
+  layout: WheelLayout,
+  angle: number,
+  deflection = 0,
+): void {
   const { cx, cy, radius, pointerLength } = layout;
   const half = pointerLength * 0.45;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(angle);
+  if (deflection !== 0) {
+    ctx.translate(radius + pointerLength * 0.5, 0);
+    ctx.rotate(-deflection);
+    ctx.translate(-(radius + pointerLength * 0.5), 0);
+  }
   ctx.beginPath();
   ctx.moveTo(radius - pointerLength * 0.5, 0);
   ctx.lineTo(radius + pointerLength * 0.5, -half);
@@ -207,29 +217,30 @@ function drawPointer(ctx: CanvasRenderingContext2D, layout: WheelLayout, angle: 
   ctx.restore();
 }
 
-export type DrawWheelOptions = {
+export type WheelDrawSettings = Pick<
+  WheelSettings,
+  "palette" | "textColor" | "pointerPosition" | "maxVisibleLabels" | "centerImageUrl"
+>;
+
+export type DrawWheelFaceOptions = {
   slices: readonly Slice[];
-  rotation: number;
   size: number;
-  settings: Pick<WheelSettings, "palette" | "textColor" | "pointerPosition" | "maxVisibleLabels" | "centerImageUrl">;
+  settings: WheelDrawSettings;
   images?: WheelImages;
+  rotation?: number;
 };
 
-export function drawWheel(ctx: CanvasRenderingContext2D, options: DrawWheelOptions): void {
-  const { slices, rotation, size, settings, images } = options;
+export function drawWheelFace(ctx: CanvasRenderingContext2D, options: DrawWheelFaceOptions): void {
+  const { slices, size, settings, images, rotation = 0 } = options;
   const layout = getWheelLayout(size);
   const { cx, cy, radius } = layout;
   const count = slices.length;
-
-  ctx.clearRect(0, 0, size, size);
   if (radius <= 0) return;
 
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, TAU);
   ctx.fillStyle = EMPTY_FILL;
-  ctx.shadowColor = "rgba(0, 0, 0, 0.2)";
-  ctx.shadowBlur = radius * 0.04;
   ctx.fill();
   ctx.restore();
 
@@ -257,6 +268,27 @@ export function drawWheel(ctx: CanvasRenderingContext2D, options: DrawWheelOptio
       drawSliceContent(ctx, slice, layout, rotation, textColor, images);
     });
   }
+}
+
+function drawWheelBase(ctx: CanvasRenderingContext2D, layout: WheelLayout): void {
+  const { cx, cy, radius } = layout;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, TAU);
+  ctx.fillStyle = EMPTY_FILL;
+  ctx.shadowColor = "rgba(0, 0, 0, 0.2)";
+  ctx.shadowBlur = radius * 0.04;
+  ctx.fill();
+  ctx.restore();
+}
+
+export function drawWheelOverlay(
+  ctx: CanvasRenderingContext2D,
+  options: { size: number; settings: WheelDrawSettings; images?: WheelImages; pointerDeflection?: number },
+): void {
+  const layout = getWheelLayout(options.size);
+  const { cx, cy, radius } = layout;
+  if (radius <= 0) return;
 
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, TAU);
@@ -264,7 +296,69 @@ export function drawWheel(ctx: CanvasRenderingContext2D, options: DrawWheelOptio
   ctx.strokeStyle = "#ffffff";
   ctx.stroke();
 
-  const centerImage = settings.centerImageUrl ? images?.get(settings.centerImageUrl) : undefined;
+  const { centerImageUrl, pointerPosition } = options.settings;
+  const centerImage = centerImageUrl ? options.images?.get(centerImageUrl) : undefined;
   drawHub(ctx, layout, centerImage);
-  drawPointer(ctx, layout, getPointerAngle(settings.pointerPosition));
+  drawPointer(ctx, layout, getPointerAngle(pointerPosition), options.pointerDeflection ?? 0);
+}
+
+export type DrawWheelOptions = {
+  slices: readonly Slice[];
+  rotation: number;
+  size: number;
+  settings: WheelDrawSettings;
+  images?: WheelImages;
+  pointerDeflection?: number;
+};
+
+export function drawWheel(ctx: CanvasRenderingContext2D, options: DrawWheelOptions): void {
+  const { size } = options;
+  ctx.clearRect(0, 0, size, size);
+  const layout = getWheelLayout(size);
+  if (layout.radius <= 0) return;
+  drawWheelBase(ctx, layout);
+  drawWheelFace(ctx, options);
+  drawWheelOverlay(ctx, options);
+}
+
+export const BLUR_STEP_RADIANS = 0.02;
+export const MAX_BLUR_SAMPLES = 16;
+
+export function getBlurAngles(previous: number, current: number): number[] {
+  const delta = current - previous;
+  const samples = Math.min(MAX_BLUR_SAMPLES, Math.max(1, Math.ceil(Math.abs(delta) / BLUR_STEP_RADIANS)));
+  if (samples === 1) return [current];
+  return Array.from({ length: samples }, (_, i) => previous + (delta * (i + 1)) / samples);
+}
+
+export type DrawCachedWheelOptions = {
+  face: CanvasImageSource;
+  size: number;
+  angles: readonly number[];
+  settings: WheelDrawSettings;
+  images?: WheelImages;
+  pointerDeflection?: number;
+};
+
+export function drawCachedWheel(ctx: CanvasRenderingContext2D, options: DrawCachedWheelOptions): void {
+  const { face, size, angles } = options;
+  ctx.clearRect(0, 0, size, size);
+  const layout = getWheelLayout(size);
+  if (layout.radius <= 0) return;
+  drawWheelBase(ctx, layout);
+
+  ctx.save();
+  angles.forEach((angle, i) => {
+    ctx.globalAlpha = 1 / (i + 1);
+    ctx.save();
+    ctx.translate(layout.cx, layout.cy);
+    ctx.rotate(angle);
+    ctx.translate(-layout.cx, -layout.cy);
+    ctx.drawImage(face, 0, 0, size, size);
+    ctx.restore();
+  });
+  ctx.restore();
+  ctx.globalAlpha = 1;
+
+  drawWheelOverlay(ctx, options);
 }

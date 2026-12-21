@@ -3,6 +3,8 @@ import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeEntries } from "../core/entries";
 import type { SpinResult, WheelEntryInput, WheelSettingsInput } from "../core/types";
+import { Celebration } from "./celebration";
+import { SoundPlayer } from "./soundPlayer";
 import { REDUCED_MOTION_FADE_MS, Wheel, type WheelHandle, type WheelProps } from "./Wheel";
 
 const ENTRIES: WheelEntryInput[] = [
@@ -255,5 +257,78 @@ describe("Wheel spinning", () => {
     expect((await outcome).winner.id).toBe("c");
     expect(onSpinEnd).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("img").style.opacity).toBe("");
+  });
+});
+
+describe("Wheel sounds", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance", "Date", "setTimeout"],
+    });
+    mockReducedMotion(false);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("ticks as slices pass the pointer and plays the win sound once", async () => {
+    const tick = vi.spyOn(SoundPlayer.prototype, "tick");
+    const win = vi.spyOn(SoundPlayer.prototype, "win");
+    const { handle } = setup({ settings: { spinDurationMs: 3000, minFullRotations: 3 } });
+    let promise!: Promise<SpinResult>;
+    act(() => {
+      promise = handle().spinTo("a");
+    });
+    const outcome = promise.then(() => true);
+    await finishAnimation(4000);
+    expect(await outcome).toBe(true);
+    expect(tick.mock.calls.length).toBeGreaterThanOrEqual(3 * 3);
+    expect(win).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Wheel confetti", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance", "Date", "setTimeout"],
+    });
+    mockReducedMotion(false);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("celebrates a win and clears any confetti when the next spin starts", async () => {
+    const start = vi.spyOn(Celebration.prototype, "start");
+    const stop = vi.spyOn(Celebration.prototype, "stop");
+    const { handle } = setup();
+    let promise!: Promise<SpinResult>;
+    act(() => {
+      promise = handle().spinTo("a");
+    });
+    await settle(promise);
+    expect(start).toHaveBeenCalledTimes(1);
+    const stopsAfterWin = stop.mock.calls.length;
+
+    await finishAnimation(30_000);
+    expect(stop).toHaveBeenCalledTimes(stopsAfterWin);
+
+    act(() => {
+      promise = handle().spinTo("b");
+    });
+    expect(stop.mock.calls.length).toBeGreaterThan(stopsAfterWin);
+    await settle(promise);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not celebrate when confetti is off", async () => {
+    const start = vi.spyOn(Celebration.prototype, "start");
+    const { handle } = setup({ settings: { ...SETTINGS, confetti: false } });
+    let promise!: Promise<SpinResult>;
+    act(() => {
+      promise = handle().spinTo("a");
+    });
+    await settle(promise);
+    expect(start).not.toHaveBeenCalled();
   });
 });

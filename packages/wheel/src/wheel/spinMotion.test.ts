@@ -51,7 +51,7 @@ describe("SpinMotion", () => {
     motion.cancel();
   });
 
-  it.each(["easeOutCubic", "easeOutQuart", "easeOutBack"] as const)(
+  it.each(["natural", "easeOutCubic", "easeOutQuart", "easeOutBack"] as const)(
     "hands off from cruising to landing without a jump in speed (%s)",
     async (easing) => {
       const { motion, rotations } = create({ easing });

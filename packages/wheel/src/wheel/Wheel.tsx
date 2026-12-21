@@ -26,7 +26,11 @@ import type {
   WheelSettings,
   WheelSettingsInput,
 } from "../core/types";
-import { drawWheel } from "./drawWheel";
+import { Celebration } from "./celebration";
+import { getKickStrength, PointerSpring } from "./pointerSpring";
+import { drawCachedWheel, drawWheel, drawWheelFace, getBlurAngles } from "./drawWheel";
+import { now, runFrameLoop, type FrameLoopHandle } from "./frameLoop";
+import { SoundPlayer } from "./soundPlayer";
 import { SpinMotion } from "./spinMotion";
 import { useDevicePixelRatio } from "./useDevicePixelRatio";
 import { useElementSize } from "./useElementSize";
@@ -55,9 +59,11 @@ export type WheelProps = {
   size?: number;
   className?: string;
   style?: CSSProperties;
+  beforeSpin?: () => readonly WheelEntryInput[] | void;
   onSpinStart?: (context: SpinContext) => void;
   onSpinEnd?: (result: SpinResult) => void;
   onError?: (error: Error) => void;
+  onSpinningChange?: (spinning: boolean) => void;
 };
 
 type ActiveSpin = {
@@ -66,6 +72,15 @@ type ActiveSpin = {
 };
 
 type Choice = { entry: WheelEntry; index: number };
+
+type FaceCache = {
+  canvas: HTMLCanvasElement;
+  slices: readonly Slice[];
+  settings: WheelSettings;
+  images: ReadonlyMap<string, CanvasImageSource>;
+  size: number;
+  pixelRatio: number;
+};
 
 export class SpinAbortedError extends Error {
   constructor() {
@@ -118,9 +133,11 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
     size: fixedSize,
     className,
     style,
+    beforeSpin,
     onSpinStart,
     onSpinEnd,
     onError,
+    onSpinningChange,
   },
   ref,
 ) {
@@ -147,8 +164,42 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
   );
   const images = useImages(imageUrls);
 
+  const faceRef = useRef<FaceCache | null>(null);
+  const pointerRef = useRef(new PointerSpring());
+  const settleRef = useRef<FrameLoopHandle | null>(null);
+  const lastPaintedRef = useRef<number | null>(null);
+
+  const getFace = useCallback(
+    (slicesToDraw: readonly Slice[]): HTMLCanvasElement | null => {
+      const cached = faceRef.current;
+      if (
+        cached &&
+        cached.slices === slicesToDraw &&
+        cached.settings === merged &&
+        cached.images === images &&
+        cached.size === size &&
+        cached.pixelRatio === pixelRatio
+      ) {
+        return cached.canvas;
+      }
+      if (typeof document === "undefined") return null;
+      const canvas = cached?.canvas ?? document.createElement("canvas");
+      const pixels = Math.round(size * pixelRatio);
+      canvas.width = pixels;
+      canvas.height = pixels;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+      ctx.clearRect(0, 0, size, size);
+      drawWheelFace(ctx, { slices: slicesToDraw, size, settings: merged, images });
+      faceRef.current = { canvas, slices: slicesToDraw, settings: merged, images, size, pixelRatio };
+      return canvas;
+    },
+    [merged, images, size, pixelRatio],
+  );
+
   const paint = useCallback(
-    (slicesToDraw: readonly Slice[], rotation: number) => {
+    (slicesToDraw: readonly Slice[], rotation: number, blur = false) => {
       const canvas = canvasRef.current;
       if (!canvas || size <= 0) return;
       const pixels = Math.round(size * pixelRatio);
@@ -156,10 +207,19 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
       if (canvas.height !== pixels) canvas.height = pixels;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
+      const previous = lastPaintedRef.current;
+      lastPaintedRef.current = rotation;
+      const face = getFace(slicesToDraw);
       ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-      drawWheel(ctx, { slices: slicesToDraw, rotation, size, settings: merged, images });
+      const pointerDeflection = pointerRef.current.angle;
+      if (!face) {
+        drawWheel(ctx, { slices: slicesToDraw, rotation, size, settings: merged, images, pointerDeflection });
+        return;
+      }
+      const angles = blur && previous !== null ? getBlurAngles(previous, rotation) : [rotation];
+      drawCachedWheel(ctx, { face, size, angles, settings: merged, images, pointerDeflection });
     },
-    [size, pixelRatio, merged, images],
+    [size, pixelRatio, merged, images, getFace],
   );
 
   const paintRef = useLatest(paint);
@@ -168,7 +228,63 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
   const settingsRef = useLatest<WheelSettings>(merged);
   const controlledRef = useLatest(controlled);
   const requestRef = useLatest({ requestWinner, requestTimeoutMs });
-  const callbacksRef = useLatest({ onSpinStart, onSpinEnd, onError });
+  const callbacksRef = useLatest({ beforeSpin, onSpinStart, onSpinEnd, onError });
+  const soundRef = useRef<SoundPlayer | null>(null);
+  const celebrationRef = useRef<Celebration | null>(null);
+
+  useEffect(
+    () => () => {
+      celebrationRef.current?.stop();
+      celebrationRef.current = null;
+      settleRef.current?.cancel();
+      settleRef.current = null;
+    },
+    [],
+  );
+
+  const settlePointer = useCallback(() => {
+    settleRef.current?.cancel();
+    settleRef.current = null;
+    const pointer = pointerRef.current;
+    if (pointer.isAtRest) {
+      pointer.reset();
+      return;
+    }
+    let last: number | null = null;
+    settleRef.current = runFrameLoop((time) => {
+      pointer.step(last === null ? 0 : time - last);
+      last = time;
+      const done = pointer.isAtRest;
+      if (done) {
+        pointer.reset();
+        settleRef.current = null;
+      }
+      paintRef.current(slicesRef.current, rotationRef.current);
+      return !done;
+    });
+  }, [paintRef, slicesRef]);
+  const settlePointerRef = useLatest(settlePointer);
+  const spinningChangeRef = useLatest(onSpinningChange);
+  const reportedSpinningRef = useRef(false);
+
+  useEffect(() => {
+    if (reportedSpinningRef.current === isSpinning) return;
+    reportedSpinningRef.current = isSpinning;
+    spinningChangeRef.current?.(isSpinning);
+  }, [isSpinning, spinningChangeRef]);
+
+  useEffect(() => {
+    if (soundRef.current) soundRef.current.update(merged.sound);
+    else soundRef.current = new SoundPlayer(merged.sound);
+  }, [merged.sound]);
+
+  useEffect(
+    () => () => {
+      soundRef.current?.dispose();
+      soundRef.current = null;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!spinRef.current) paint(slices, rotationRef.current);
@@ -193,9 +309,12 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
     (source: SpinSource, pickNow: ((list: WheelEntry[]) => Choice | Error) | null) => {
       if (spinRef.current) return spinRef.current.promise;
 
-      const spinEntries = activeRef.current;
-      const spinSlices = slicesRef.current;
       const spinSettings = settingsRef.current;
+      const prepared = callbacksRef.current.beforeSpin?.();
+      const spinEntries = prepared ? getActiveEntries(normalizeEntries(prepared)) : activeRef.current;
+      const spinSlices = prepared
+        ? computeSlices(spinEntries, { equalSlices: spinSettings.equalSlices })
+        : slicesRef.current;
       const { requestWinner: request, requestTimeoutMs: timeoutMs } = requestRef.current;
       if (spinEntries.length === 0) return fail(new Error("There are no entries to spin"));
 
@@ -219,15 +338,35 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
         reject = rej;
       });
 
+      celebrationRef.current?.stop();
+      settleRef.current?.cancel();
+      settleRef.current = null;
+      const pointer = pointerRef.current;
+      const animatePointer = !prefersReducedMotion();
+      let lastFrame: { time: number; rotation: number } | null = null;
       const canvas = canvasRef.current;
+      const sound = soundRef.current;
+      sound?.unlock();
+      let indexAtPointer = getIndexAtPointer(spinSlices, rotationRef.current, spinSettings.pointerPosition);
       const motion = new SpinMotion({
         from: rotationRef.current,
         slices: spinSlices,
         settings: spinSettings,
         reducedMotion: prefersReducedMotion(),
         onRotate: (rotation) => {
+          const time = now();
+          const dt = lastFrame ? time - lastFrame.time : 0;
+          const speed = lastFrame && dt > 0 ? (Math.abs(rotation - lastFrame.rotation) * 1000) / dt : 0;
+          lastFrame = { time, rotation };
           rotationRef.current = rotation;
-          paintRef.current(spinSlices, rotation);
+          const index = getIndexAtPointer(spinSlices, rotation, spinSettings.pointerPosition);
+          if (animatePointer) pointer.step(dt);
+          if (index !== indexAtPointer) {
+            indexAtPointer = index;
+            sound?.tick(time);
+            if (animatePointer && spinSlices.length > 1) pointer.kick(getKickStrength(speed));
+          }
+          paintRef.current(spinSlices, rotation, true);
         },
         onFade: (opacity) => {
           if (canvas) canvas.style.opacity = opacity >= 1 ? "" : String(opacity);
@@ -242,6 +381,7 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
         spinRef.current = null;
         setIsSpinning(false);
         if (canvas) canvas.style.opacity = "";
+        settlePointerRef.current();
       };
 
       const failSpin = (error: Error) => {
@@ -275,6 +415,11 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
             endedAt: Date.now(),
             source,
           };
+          sound?.win();
+          if (spinSettings.confetti) {
+            celebrationRef.current ??= new Celebration();
+            celebrationRef.current.start(spinSettings.palette);
+          }
           callbacksRef.current.onSpinEnd?.(result);
           resolve(result);
         });
@@ -324,7 +469,7 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
 
       return promise;
     },
-    [activeRef, slicesRef, settingsRef, requestRef, paintRef, callbacksRef, fail],
+    [activeRef, slicesRef, settingsRef, requestRef, paintRef, callbacksRef, fail, settlePointerRef],
   );
 
   const spin = useCallback(() => {

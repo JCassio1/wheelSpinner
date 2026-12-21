@@ -9,7 +9,10 @@ import {
   computeTargetRotation,
   createEaseOutBack,
   createLandingEasing,
+  createFrictionEasing,
+  createSpinUpProfile,
   cryptoRandom,
+  natural,
   easeOutBack,
   easeOutBackPeak,
   findSliceIndexAtAngle,
@@ -23,6 +26,7 @@ import {
   getMaxOvershootAngle,
   getPointerAngle,
   getRampDuration,
+  getSpinUpDuration,
   getSliceAtPointer,
   normalizeAngle,
   pickWeightedEntry,
@@ -515,5 +519,78 @@ describe("cruise and handoff", () => {
       expect(openingSpeed).toBeCloseTo(speed, 6);
     }
     expect(getHandoffDuration(10, 0, EASINGS.easeOutCubic)).toBe(0);
+  });
+});
+
+describe("spin-up profile", () => {
+  const derivative = (fn: (t: number) => number, t: number) => (fn(t + 1e-6) - fn(t - 1e-6)) / 2e-6;
+
+  it.each(["natural", "easeOutCubic", "easeOutQuart", "easeOutBack"] as const)(
+    "starts at rest, ends at 1 and has no jump in speed (%s)",
+    (name) => {
+      const landing = createLandingEasing(name, 5 * TAU, 0.2);
+      const rho = 0.08;
+      const profile = createSpinUpProfile(landing, rho);
+      expect(profile(0)).toBe(0);
+      expect(profile(1)).toBeCloseTo(1, 12);
+      expect(derivative(profile, 1e-5)).toBeLessThan(0.01);
+      expect(derivative(profile, rho - 1e-4)).toBeCloseTo(derivative(profile, rho + 1e-4), 2);
+    },
+  );
+
+  it("accelerates during spin-up, then only slows down", () => {
+    const profile = createSpinUpProfile(EASINGS.easeOutCubic, 0.1);
+    const speeds = Array.from({ length: 99 }, (_, i) => derivative(profile, (i + 1) / 100));
+    const peak = speeds.indexOf(Math.max(...speeds));
+    expect(peak).toBeGreaterThanOrEqual(8);
+    expect(peak).toBeLessThanOrEqual(11);
+    speeds.slice(peak + 1).forEach((s, i) => expect(s).toBeLessThanOrEqual((speeds[peak + i] ?? 0) + 1e-6));
+  });
+
+  it("has a lower top speed than the plain easing", () => {
+    const plainPeak = derivative(EASINGS.easeOutCubic, 1e-5);
+    const profile = createSpinUpProfile(EASINGS.easeOutCubic, 0.08);
+    const peak = Math.max(...Array.from({ length: 200 }, (_, i) => derivative(profile, (i + 0.5) / 200)));
+    expect(peak).toBeLessThan(plainPeak);
+  });
+
+  it("returns the landing easing unchanged when there is no spin-up", () => {
+    expect(createSpinUpProfile(EASINGS.easeOutQuart, 0)).toBe(EASINGS.easeOutQuart);
+  });
+
+  it("keeps spin-up short", () => {
+    expect(getSpinUpDuration(1000)).toBe(40);
+    expect(getSpinUpDuration(30000)).toBe(160);
+  });
+});
+
+describe("natural easing", () => {
+  const speedAt = (fn: (t: number) => number, t: number) => (fn(t + 1e-6) - fn(t - 1e-6)) / 2e-6;
+
+  it("is the default and goes from 0 to 1", () => {
+    expect(getEasing("natural")).toBe(natural);
+    expect(natural(0)).toBe(0);
+    expect(natural(1)).toBeCloseTo(1, 12);
+    expect(natural(-1)).toBe(0);
+    expect(natural(2)).toBeCloseTo(1, 12);
+  });
+
+  it("only ever slows down", () => {
+    const speeds = Array.from({ length: 99 }, (_, i) => speedAt(natural, (i + 1) / 100));
+    speeds.slice(1).forEach((s, i) => expect(s).toBeLessThan(speeds[i] ?? Infinity));
+  });
+
+  it("comes to a firm stop instead of creeping in like a cubic curve", () => {
+    const tailNatural = speedAt(natural, 0.9) / speedAt(natural, 0.5);
+    const tailCubic = speedAt(EASINGS.easeOutCubic, 0.9) / speedAt(EASINGS.easeOutCubic, 0.5);
+    expect(tailNatural).toBeGreaterThan(tailCubic);
+    expect(speedAt(natural, 1 - 1e-5)).toBeLessThan(1e-3);
+    expect(speedAt(natural, 0.98) / speedAt(natural, 0.96)).toBeGreaterThan(0.45);
+    expect(speedAt(EASINGS.easeOutCubic, 0.98) / speedAt(EASINGS.easeOutCubic, 0.96)).toBeLessThan(0.3);
+  });
+
+  it("falls back to constant friction without drag", () => {
+    const friction = createFrictionEasing(0);
+    expect(friction(0.5)).toBeCloseTo(0.75, 12);
   });
 });

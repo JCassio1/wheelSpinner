@@ -172,14 +172,30 @@ export function solveBackOvershoot(peakFraction: number): number {
   return (low + high) / 2;
 }
 
+export const FRICTION_DRAG = 2.2;
+
+export function createFrictionEasing(drag: number): EasingFn {
+  const k = Math.max(0, drag);
+  if (k < 1e-6) return (t) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 2;
+  const growth = Math.exp(k);
+  const total = (growth - 1) / k - 1;
+  return (t) => {
+    const u = Math.min(1, Math.max(0, t));
+    return ((growth * (1 - Math.exp(-k * u))) / k - u) / total;
+  };
+}
+
+export const natural: EasingFn = createFrictionEasing(FRICTION_DRAG);
+
 export const EASINGS: Readonly<Record<EasingName, EasingFn>> = {
+  natural,
   easeOutCubic,
   easeOutQuart,
   easeOutBack,
 };
 
 export function getEasing(name: EasingName): EasingFn {
-  return EASINGS[name] ?? easeOutCubic;
+  return EASINGS[name] ?? natural;
 }
 
 export function createLandingEasing(
@@ -256,4 +272,21 @@ export function getCruiseOffset(elapsedMs: number, speed: number, rampMs: number
 export function getHandoffDuration(distance: number, speed: number, easing: EasingFn): number {
   if (!(speed > 0) || !(distance > 0)) return 0;
   return (getInitialSlope(easing) * distance) / speed;
+}
+
+export function getSpinUpDuration(spinDurationMs: number): number {
+  return Math.min(160, Math.max(0, spinDurationMs) * 0.04);
+}
+
+export function createSpinUpProfile(landing: EasingFn, spinUpFraction: number): EasingFn {
+  const rho = Math.min(0.5, Math.max(0, spinUpFraction));
+  if (rho === 0) return landing;
+  const slope = getInitialSlope(landing);
+  const speed = slope / (1 - rho + (slope * rho) / 2);
+  const rampEnd = (speed * rho) / 2;
+  return (t) => {
+    const u = Math.min(1, Math.max(0, t));
+    if (u < rho) return (speed * u * u) / (2 * rho);
+    return rampEnd + (1 - rampEnd) * landing((u - rho) / (1 - rho));
+  };
 }

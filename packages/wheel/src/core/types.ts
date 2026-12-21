@@ -10,7 +10,7 @@ export type WheelEntry = {
 
 export type WheelEntryInput = string | (Omit<WheelEntry, "id"> & { id?: string });
 
-export type EasingName = "easeOutCubic" | "easeOutQuart" | "easeOutBack";
+export type EasingName = "natural" | "easeOutCubic" | "easeOutQuart" | "easeOutBack";
 
 export type PointerPosition = "right" | "top";
 
