@@ -104,3 +104,25 @@ export function serializeEntries(entries: readonly WheelEntry[]): string {
     })
     .join("\n");
 }
+
+export function applyEntriesText(text: string, previous: readonly WheelEntry[]): WheelEntry[] {
+  const pool = new Map<string, WheelEntry[]>();
+  for (const entry of previous) {
+    const list = pool.get(entry.label);
+    if (list) list.push(entry);
+    else pool.set(entry.label, [entry]);
+  }
+  const inputs: WheelEntryInput[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const parsed = parseEntryLine(line);
+    if (!parsed) continue;
+    const match = pool.get(parsed.label)?.shift();
+    if (match) {
+      const { weight: _weight, ...rest } = match;
+      inputs.push(parsed.weight === undefined ? rest : { ...rest, weight: parsed.weight });
+    } else {
+      inputs.push(parsed);
+    }
+  }
+  return normalizeEntries(inputs);
+}

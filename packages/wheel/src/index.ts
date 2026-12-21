@@ -21,3 +21,5 @@ export {
   saveWheelState,
 } from "./wheel/storage";
 export type { PersistedWheelState } from "./wheel/storage";
+export { DEFAULT_COMMIT_DELAY_MS, EntriesEditor } from "./components/EntriesEditor";
+export type { EntriesEditorProps } from "./components/EntriesEditor";

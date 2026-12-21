@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyEntriesText,
   createSpinId,
   getActiveEntries,
   getWeight,
@@ -123,5 +124,35 @@ describe("parseEntriesText / serializeEntries", () => {
 describe("createSpinId", () => {
   it("returns a different id each call", () => {
     expect(createSpinId()).not.toBe(createSpinId());
+  });
+});
+
+describe("applyEntriesText", () => {
+  const previous = normalizeEntries([
+    { id: "a", label: "Alice", color: "#ff0000", meta: { team: 1 } },
+    { id: "b", label: "Bob", weight: 2, disabled: true },
+    { id: "b2", label: "Bob" },
+  ]);
+
+  it("keeps ids and details of entries whose label is still there", () => {
+    const next = applyEntriesText("Bob\nAlice*4\nNew", previous);
+    expect(next[0]).toEqual({ id: "b", label: "Bob", disabled: true });
+    expect(next[1]).toEqual({ id: "a", label: "Alice", weight: 4, color: "#ff0000", meta: { team: 1 } });
+    expect(next[2]?.label).toBe("New");
+    expect(next[2]?.id).toMatch(/^e-/);
+  });
+
+  it("matches repeated labels in order and drops removed ones", () => {
+    const next = applyEntriesText("Bob\nBob\nBob", previous);
+    expect(next.map((e) => e.id)).toEqual(["b", "b2", expect.stringMatching(/^e-/)]);
+    expect(new Set(next.map((e) => e.id)).size).toBe(3);
+  });
+
+  it("round-trips serialized entries unchanged", () => {
+    expect(applyEntriesText(serializeEntries(previous), previous)).toEqual(previous);
+  });
+
+  it("ignores blank lines and whitespace", () => {
+    expect(applyEntriesText("\n  Alice  \n\n", previous).map((e) => e.id)).toEqual(["a"]);
   });
 });

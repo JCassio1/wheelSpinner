@@ -22,6 +22,7 @@ export {
 
 export {
   DEFAULT_WEIGHT,
+  applyEntriesText,
   createSpinId,
   getActiveEntries,
   getWeight,

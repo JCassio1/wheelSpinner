@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  EntriesEditor,
   Wheel,
   useWheel,
   type EasingName,
@@ -97,26 +98,6 @@ export function SpinDemo() {
           <button type="button" className={buttonClass} disabled={!wheel.isSpinning} onClick={wheel.stop}>
             Stop
           </button>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={buttonClass} disabled={wheel.isSpinning} onClick={wheel.shuffle}>
-            Shuffle
-          </button>
-          <button type="button" className={buttonClass} disabled={wheel.isSpinning} onClick={() => wheel.sort("asc")}>
-            Sort A→Z
-          </button>
-          <button type="button" className={buttonClass} disabled={wheel.isSpinning} onClick={() => wheel.sort("desc")}>
-            Sort Z→A
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={wheel.isSpinning || !wheel.canUndo}
-            onClick={wheel.undo}
-          >
-            Undo
-          </button>
           <button type="button" className={buttonClass} disabled={wheel.isSpinning} onClick={wheel.reset}>
             Reset
           </button>
@@ -168,6 +149,14 @@ export function SpinDemo() {
         <p className="text-lg font-medium" aria-live="polite">
           {status}
         </p>
+
+        <EntriesEditor
+          entries={wheel.entries}
+          onChange={wheel.setEntries}
+          onUndo={wheel.undo}
+          canUndo={wheel.canUndo}
+          disabled={wheel.isSpinning}
+        />
 
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
