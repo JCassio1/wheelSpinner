@@ -73,6 +73,7 @@ export type UseWheelResult = {
   settings: WheelSettings;
   history: SpinResult[];
   lastResult: SpinResult | null;
+  winner: SpinResult | null;
   isSpinning: boolean;
   canUndo: boolean;
   setEntries(entries: readonly WheelEntryInput[]): void;
@@ -85,6 +86,7 @@ export type UseWheelResult = {
   removeWinner(entryId: string): WheelEntry | undefined;
   undo(): void;
   clearHistory(): void;
+  dismissWinner(): void;
   reset(): void;
   spin(): Promise<SpinResult>;
   spinTo(entryId: string): Promise<SpinResult>;
@@ -128,6 +130,7 @@ export function useWheel(options: UseWheelOptions = {}): UseWheelResult {
   const [settings, setSettings] = useState<WheelSettings>(() => mergeSettings(settingsProp));
   const [history, setHistory] = useState<SpinResult[]>([]);
   const [isSpinning, setIsSpinning] = useState(false);
+  const [winner, setWinner] = useState<SpinResult | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
   const stateRef = useRef(state);
@@ -279,6 +282,7 @@ export function useWheel(options: UseWheelOptions = {}): UseWheelResult {
     setState(updated);
     callbacksRef.current.onEntriesChange?.(initial.entries);
     setHistory([]);
+    setWinner(null);
     pendingRemovalRef.current = null;
     if (persist) clearWheelState(storageKey);
   }, [initialRef, commitSettings, callbacksRef, persist, storageKey]);
@@ -295,6 +299,7 @@ export function useWheel(options: UseWheelOptions = {}): UseWheelResult {
     (result: SpinResult) => {
       setHistory((previous) => [result, ...previous].slice(0, MAX_HISTORY));
       pendingRemovalRef.current = result.winner.id;
+      if (settingsRef.current.showWinnerModal) setWinner(result);
       callbacksRef.current.onSpinEnd?.(result);
     },
     [callbacksRef],
@@ -309,9 +314,14 @@ export function useWheel(options: UseWheelOptions = {}): UseWheelResult {
   }, [removeWinner]);
 
   const handleSpinStart = useCallback(
-    (context: SpinContext) => callbacksRef.current.onSpinStart?.(context),
+    (context: SpinContext) => {
+      setWinner(null);
+      callbacksRef.current.onSpinStart?.(context);
+    },
     [callbacksRef],
   );
+
+  const dismissWinner = useCallback(() => setWinner(null), []);
 
   const handleError = useCallback(
     (error: Error) => callbacksRef.current.onError?.(error),
@@ -369,6 +379,7 @@ export function useWheel(options: UseWheelOptions = {}): UseWheelResult {
     settings,
     history,
     lastResult: history[0] ?? null,
+    winner,
     isSpinning,
     canUndo: state.past.length > 0,
     setEntries,
@@ -381,6 +392,7 @@ export function useWheel(options: UseWheelOptions = {}): UseWheelResult {
     removeWinner,
     undo,
     clearHistory,
+    dismissWinner,
     reset,
     spin,
     spinTo,

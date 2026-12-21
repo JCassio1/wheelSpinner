@@ -3,8 +3,10 @@
 import { useState } from "react";
 import {
   EntriesEditor,
+  ResultsPanel,
   SettingsPanel,
   Wheel,
+  WinnerModal,
   useWheel,
   type RequestWinner,
   type SpinResult,
@@ -126,31 +128,17 @@ export function SpinDemo() {
           disabled={wheel.isSpinning}
         />
 
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <h3 className="font-medium">History ({wheel.history.length})</h3>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={wheel.history.length === 0}
-              onClick={wheel.clearHistory}
-            >
-              Clear
-            </button>
-          </div>
-          <ol className="flex max-h-40 flex-col gap-1 overflow-auto text-sm text-zinc-600 dark:text-zinc-400">
-            {wheel.history.map((result) => (
-              <li key={result.spinId}>
-                {new Date(result.endedAt).toLocaleTimeString()} · {result.winner.label} · {result.source}
-              </li>
-            ))}
-          </ol>
-        </div>
+        <ResultsPanel history={wheel.history} onClear={wheel.clearHistory} />
       </div>
       <div className="flex flex-col gap-3 md:col-span-2">
         <h3 className="font-medium">Settings</h3>
         <SettingsPanel settings={wheel.settings} onChange={wheel.updateSettings} />
       </div>
+      <WinnerModal
+        result={wheel.winner}
+        onClose={wheel.dismissWinner}
+        onRemove={(entry) => wheel.removeWinner(entry.id)}
+      />
     </section>
   );
 }

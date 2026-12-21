@@ -174,6 +174,54 @@ describe("useWheel with a Wheel", () => {
     return latest;
   };
 
+  it("shows the winner after a spin until dismissed or the next spin starts", async () => {
+    render(<Harness settings={{ spinDurationMs: 1000 }} />);
+    expect(current().winner).toBeNull();
+    act(() => {
+      void current().spinTo("b");
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(current().winner?.winner.id).toBe("b");
+    act(() => current().dismissWinner());
+    expect(current().winner).toBeNull();
+    expect(current().lastResult?.winner.id).toBe("b");
+
+    act(() => {
+      void current().spinTo("a");
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(current().winner?.winner.id).toBe("a");
+    act(() => {
+      current().spin().catch(() => {});
+    });
+    expect(current().winner).toBeNull();
+  });
+
+  it("does not show the winner when the pop-up is turned off, and reset clears it", async () => {
+    render(<Harness settings={{ spinDurationMs: 1000, showWinnerModal: false }} />);
+    act(() => {
+      void current().spinTo("b");
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(current().winner).toBeNull();
+    act(() => current().updateSettings({ showWinnerModal: true }));
+    act(() => {
+      void current().spinTo("a");
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(current().winner?.winner.id).toBe("a");
+    act(() => current().reset());
+    expect(current().winner).toBeNull();
+  });
+
   it("autoRemoveWinner keeps the winner on the wheel until the next spin starts", async () => {
     const onWinnerRemoved = vi.fn();
     const onSpinEnd = vi.fn();
