@@ -56,3 +56,9 @@ export function getContrastTextColor(background: string): "#000000" | "#ffffff" 
   if (!rgb) return "#ffffff";
   return contrastRatio(rgb, BLACK) >= contrastRatio(rgb, WHITE) ? "#000000" : "#ffffff";
 }
+
+export function toHexColor(color: string): string | null {
+  const rgb = parseColor(color);
+  if (!rgb) return null;
+  return `#${[rgb.r, rgb.g, rgb.b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+}

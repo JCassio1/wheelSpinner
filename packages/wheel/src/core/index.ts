@@ -78,7 +78,7 @@ export type {
   TargetRotationOptions,
 } from "./spinMath";
 
-export { contrastRatio, getContrastTextColor, parseColor, relativeLuminance } from "./color";
+export { contrastRatio, getContrastTextColor, parseColor, relativeLuminance, toHexColor } from "./color";
 export type { Rgb } from "./color";
 
 export {

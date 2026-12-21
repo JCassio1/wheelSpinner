@@ -8,6 +8,7 @@ import {
   type SortDirection,
 } from "../core/listOps";
 import type { WheelEntry } from "../core/types";
+import { buttonClass, cx, focusRing } from "./styles";
 
 export const DEFAULT_COMMIT_DELAY_MS = 300;
 
@@ -27,12 +28,6 @@ export type EntriesEditorProps = {
 
 const sameEntries = (a: readonly WheelEntry[], b: readonly WheelEntry[]) =>
   a.length === b.length && JSON.stringify(a) === JSON.stringify(b);
-
-const buttonClass =
-  "rounded-md border border-zinc-300 px-2.5 py-1 text-sm font-medium text-zinc-800 transition-colors " +
-  "hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 " +
-  "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent " +
-  "dark:border-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-800";
 
 export function EntriesEditor({
   entries,
@@ -133,7 +128,7 @@ export function EntriesEditor({
   const canReorder = !locked && entries.length > 1;
 
   return (
-    <div className={["flex flex-col gap-2", className].filter(Boolean).join(" ")}>
+    <div className={cx("flex flex-col gap-2", className)}>
       <div className="flex items-center justify-between gap-2">
         <label htmlFor={textareaId} className="text-sm font-semibold">
           {label}
@@ -200,8 +195,8 @@ export function EntriesEditor({
         wrap="off"
         className={
           "w-full resize-y rounded-md border border-zinc-300 bg-white px-3 py-2 font-mono text-sm leading-6 text-zinc-900 " +
-          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 " +
-          "read-only:opacity-70 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+          "read-only:opacity-70 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 " +
+          focusRing
         }
       />
       <p id={hintId} className="text-xs text-zinc-600 dark:text-zinc-400">

@@ -3,9 +3,9 @@
 import { useState } from "react";
 import {
   EntriesEditor,
+  SettingsPanel,
   Wheel,
   useWheel,
-  type EasingName,
   type RequestWinner,
   type SpinResult,
   type WheelEntryInput,
@@ -21,8 +21,6 @@ const entries: WheelEntryInput[] = [
   { id: "grace", label: "Grace" },
   { id: "heidi", label: "Heidi", disabled: true },
 ];
-
-const easings: EasingName[] = ["natural", "easeOutCubic", "easeOutQuart", "easeOutBack"];
 
 type Mode = "client" | "backend" | "backend-error" | "backend-timeout";
 
@@ -114,36 +112,6 @@ export function SpinDemo() {
               ))}
             </select>
           </label>
-          <label className="flex items-center gap-2">
-            Easing
-            <select
-              className={selectClass}
-              value={wheel.settings.easing}
-              onChange={(e) => wheel.updateSettings({ easing: e.target.value as EasingName })}
-            >
-              {easings.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={wheel.settings.sound.enabled}
-              onChange={(e) => wheel.updateSettings({ sound: { enabled: e.target.checked } })}
-            />
-            Sound
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={wheel.settings.autoRemoveWinner}
-              onChange={(e) => wheel.updateSettings({ autoRemoveWinner: e.target.checked })}
-            />
-            Remove winner after spin
-          </label>
         </div>
 
         <p className="text-lg font-medium" aria-live="polite">
@@ -178,6 +146,10 @@ export function SpinDemo() {
             ))}
           </ol>
         </div>
+      </div>
+      <div className="flex flex-col gap-3 md:col-span-2">
+        <h3 className="font-medium">Settings</h3>
+        <SettingsPanel settings={wheel.settings} onChange={wheel.updateSettings} />
       </div>
     </section>
   );

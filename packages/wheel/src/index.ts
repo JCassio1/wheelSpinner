@@ -23,3 +23,12 @@ export {
 export type { PersistedWheelState } from "./wheel/storage";
 export { DEFAULT_COMMIT_DELAY_MS, EntriesEditor } from "./components/EntriesEditor";
 export type { EntriesEditorProps } from "./components/EntriesEditor";
+export {
+  EASING_LABELS,
+  MAX_PALETTE_COLORS,
+  MAX_ROTATIONS,
+  MAX_VISIBLE_LABELS,
+  SETTINGS_PANEL_SECTIONS,
+  SettingsPanel,
+} from "./components/SettingsPanel";
+export type { SettingsPanelProps, SettingsPanelSection } from "./components/SettingsPanel";
