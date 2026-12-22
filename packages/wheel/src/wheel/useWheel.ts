@@ -308,13 +308,14 @@ export function useWheel(options: UseWheelOptions = {}): UseWheelResult {
     [callbacksRef],
   );
 
+  const renderedEntriesRef = useLatest(state.entries);
   const beforeSpin = useCallback((): WheelEntry[] | void => {
     const pending = pendingRemovalRef.current;
     pendingRemovalRef.current = null;
-    if (!pending || !settingsRef.current.autoRemoveWinner) return;
-    if (!removeWinner(pending)) return;
-    return stateRef.current.entries;
-  }, [removeWinner]);
+    if (pending && settingsRef.current.autoRemoveWinner) removeWinner(pending);
+    const { entries } = stateRef.current;
+    if (entries !== renderedEntriesRef.current) return entries;
+  }, [removeWinner, renderedEntriesRef]);
 
   const handleSpinStart = useCallback(
     (context: SpinContext) => {

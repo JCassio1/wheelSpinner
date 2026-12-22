@@ -36,3 +36,5 @@ export { WinnerModal } from "./components/WinnerModal";
 export type { WinnerModalProps } from "./components/WinnerModal";
 export { COPY_FEEDBACK_MS, ResultsPanel, formatResultsText } from "./components/ResultsPanel";
 export type { ResultsPanelProps } from "./components/ResultsPanel";
+export { WheelContainer } from "./components/WheelContainer";
+export type { WheelContainerProps } from "./components/WheelContainer";

@@ -184,6 +184,9 @@ export function EntriesEditor({
         value={text}
         onChange={handleChange}
         onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) commit();
+        }}
         readOnly={locked}
         aria-disabled={disabled || undefined}
         aria-describedby={hintId}

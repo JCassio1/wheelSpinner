@@ -1,16 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
-  EntriesEditor,
-  ResultsPanel,
-  SettingsPanel,
-  Wheel,
-  WinnerModal,
-  useWheel,
+  WheelContainer,
   type RequestWinner,
-  type SpinResult,
+  type WheelController,
   type WheelEntryInput,
+  type WheelSettingsInput,
 } from "wheel-spinner";
 
 const entries: WheelEntryInput[] = [
@@ -49,95 +45,60 @@ const fakeBackend: Record<Exclude<Mode, "client">, RequestWinner> = {
   "backend-timeout": () => new Promise<string>(() => {}),
 };
 
-const buttonClass =
-  "rounded-md border border-zinc-300 px-3 py-1.5 text-sm disabled:opacity-40 dark:border-zinc-700";
-const selectClass = "rounded-md border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700";
+const settings: WheelSettingsInput = {
+  spinDurationMs: 7000,
+  minFullRotations: 9,
+  sound: { tickUrl: "/sounds/tick.wav" },
+};
+
+const buttonClass = "rounded-md border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700";
+const selectClass = "min-w-0 rounded-md border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700";
 
 export function SpinDemo() {
   const [mode, setMode] = useState<Mode>("client");
-  const [status, setStatus] = useState("Click the wheel or press Spin.");
-
-  const wheel = useWheel({
-    entries,
-    settings: { spinDurationMs: 7000, minFullRotations: 9, sound: { tickUrl: "/sounds/tick.wav" } },
-    storageKey: "wheel-spinner-demo",
-    requestWinner: mode === "client" ? undefined : fakeBackend[mode],
-    requestTimeoutMs: 3000,
-    onSpinStart: () => setStatus(mode === "client" ? "Spinning…" : "Waiting for the backend…"),
-    onSpinEnd: (result) => setStatus(`Winner: ${result.winner.label} (${result.source})`),
-    onError: (error) => setStatus(`Error: ${error.message}`),
-  });
-
-  const run = (spin: () => Promise<SpinResult>) => {
-    spin().catch((error: Error) => {
-      if (error.name === "AbortError") setStatus("Stopped.");
-    });
-  };
+  const [readOnly, setReadOnly] = useState(false);
+  const wheelRef = useRef<WheelController>(null);
 
   return (
-    <section className="grid items-start gap-8 md:grid-cols-[minmax(0,420px)_1fr]">
-      <Wheel {...wheel.wheelProps} />
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="rounded-md bg-zinc-900 px-4 py-2 text-white disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900"
-            disabled={wheel.isSpinning || wheel.activeEntries.length === 0}
-            onClick={() => run(wheel.spin)}
-          >
-            Spin
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={wheel.isSpinning || !wheel.activeEntries.some((e) => e.id === "bob")}
-            onClick={() => run(() => wheel.spinTo("bob"))}
-          >
-            Spin to Bob
-          </button>
-          <button type="button" className={buttonClass} disabled={!wheel.isSpinning} onClick={wheel.stop}>
-            Stop
-          </button>
-          <button type="button" className={buttonClass} disabled={wheel.isSpinning} onClick={wheel.reset}>
-            Reset
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          <label className="flex items-center gap-2">
-            Winner
-            <select className={selectClass} value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
-              {modes.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <p className="text-lg font-medium" aria-live="polite">
-          {status}
-        </p>
-
-        <EntriesEditor
-          entries={wheel.entries}
-          onChange={wheel.setEntries}
-          onUndo={wheel.undo}
-          canUndo={wheel.canUndo}
-          disabled={wheel.isSpinning}
-        />
-
-        <ResultsPanel history={wheel.history} onClear={wheel.clearHistory} />
+    <section className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <label className="flex max-w-full items-center gap-2">
+          Winner
+          <select className={selectClass} value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
+            {modes.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} />
+          Wheel only
+        </label>
+        <button
+          type="button"
+          className={buttonClass}
+          onClick={() => wheelRef.current?.spinTo("bob").catch(() => {})}
+        >
+          Spin to Bob
+        </button>
+        <button type="button" className={buttonClass} onClick={() => wheelRef.current?.stop()}>
+          Stop
+        </button>
+        <button type="button" className={buttonClass} onClick={() => wheelRef.current?.reset()}>
+          Reset
+        </button>
       </div>
-      <div className="flex flex-col gap-3 md:col-span-2">
-        <h3 className="font-medium">Settings</h3>
-        <SettingsPanel settings={wheel.settings} onChange={wheel.updateSettings} />
-      </div>
-      <WinnerModal
-        result={wheel.winner}
-        onClose={wheel.dismissWinner}
-        onRemove={(entry) => wheel.removeWinner(entry.id)}
+      <WheelContainer
+        ref={wheelRef}
+        className={readOnly ? "mx-auto max-w-xl" : undefined}
+        entries={entries}
+        settings={settings}
+        storageKey="wheel-spinner-demo"
+        readOnly={readOnly}
+        requestWinner={mode === "client" ? undefined : fakeBackend[mode]}
+        requestTimeoutMs={3000}
       />
     </section>
   );

@@ -9,6 +9,13 @@ const shared: Options = {
   clean: false,
 };
 
+const importCoreFromItsOwnBundle: NonNullable<Options["esbuildPlugins"]>[number] = {
+  name: "import-core-from-its-own-bundle",
+  setup(build) {
+    build.onResolve({ filter: /^\.\.?\/core(\/|$)/ }, () => ({ path: "./core.js", external: true }));
+  },
+};
+
 export default defineConfig([
   {
     ...shared,
@@ -19,6 +26,7 @@ export default defineConfig([
     ...shared,
     entry: { index: "src/index.ts" },
     platform: "browser",
+    esbuildPlugins: [importCoreFromItsOwnBundle],
     banner: { js: '"use client";' },
   },
 ]);
