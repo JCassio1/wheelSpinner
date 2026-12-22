@@ -6,6 +6,9 @@ dist/
 .next/
 out/
 *.tsbuildinfo
+*.tgz
+packages/wheel/README.md
+packages/wheel/LICENSE
 
 # testing
 coverage/

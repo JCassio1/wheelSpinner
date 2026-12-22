@@ -1,8 +1,29 @@
 {
   "name": "wheel-spinner",
-  "version": "0.0.0",
-  "description": "A reusable, backend-friendly spinning wheel component for React.",
-  "private": true,
+  "version": "0.1.0",
+  "description": "A spinning name picker for React and Next.js. The browser or your server can choose the winner.",
+  "license": "MIT",
+  "author": "JCassio1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JCassio1/wheelSpinner.git",
+    "directory": "packages/wheel"
+  },
+  "homepage": "https://github.com/JCassio1/wheelSpinner#readme",
+  "bugs": {
+    "url": "https://github.com/JCassio1/wheelSpinner/issues"
+  },
+  "keywords": [
+    "react",
+    "nextjs",
+    "wheel",
+    "spinner",
+    "spinning-wheel",
+    "wheel-of-names",
+    "raffle",
+    "random-picker",
+    "typescript"
+  ],
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -30,7 +51,9 @@
     "dev": "tsup --watch",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepack": "npm run clean && npm run build && node -e \"for (const f of ['README.md','LICENSE']) require('fs').copyFileSync('../../'+f,f)\"",
+    "prepublishOnly": "npm run typecheck && npm test"
   },
   "peerDependencies": {
     "react": ">=18",
