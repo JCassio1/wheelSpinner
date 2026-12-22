@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeEntries } from "../core/entries";
+import { EASINGS } from "../core/spinMath";
 import { DEFAULT_SETTINGS, mergeSettings } from "../core/settings";
 import type { SpinResult } from "../core/types";
 import {
@@ -55,6 +56,10 @@ describe("wheel storage", () => {
     expect(loaded?.entries?.map((e) => e.label)).toEqual(["ok", "w"]);
     expect(loaded?.entries?.[1]?.weight).toBeUndefined();
     expect(loaded?.history).toHaveLength(1);
+  });
+
+  it.each(Object.keys(EASINGS))("restores a saved %s motion", (easing) => {
+    expect(readSettings({ easing })?.easing).toBe(easing);
   });
 
   it("sanitises stored settings", () => {

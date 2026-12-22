@@ -1,5 +1,6 @@
 export * from "./core";
 export {
+  DEFAULT_CLICK_PROMPT,
   DEFAULT_REQUEST_TIMEOUT_MS,
   RequestWinnerTimeoutError,
   SpinAbortedError,
@@ -26,7 +27,6 @@ export type { EntriesEditorProps } from "./components/EntriesEditor";
 export {
   EASING_LABELS,
   MAX_PALETTE_COLORS,
-  MAX_ROTATIONS,
   MAX_VISIBLE_LABELS,
   SETTINGS_PANEL_SECTIONS,
   SettingsPanel,

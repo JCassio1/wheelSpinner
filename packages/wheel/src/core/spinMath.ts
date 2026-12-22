@@ -187,7 +187,29 @@ export function createFrictionEasing(drag: number): EasingFn {
 
 export const natural: EasingFn = createFrictionEasing(FRICTION_DRAG);
 
+export const EASE_IN_FRACTION = 0.35;
+
+export const easeInOutLanding: EasingFn = (t) => {
+  const u = clamp01(t);
+  return u + Math.sin(Math.PI * u) / Math.PI;
+};
+
+export function createEaseInOut(easeInFraction: number): EasingFn {
+  const rho = Math.min(0.9, Math.max(0, easeInFraction));
+  if (rho === 0) return easeInOutLanding;
+  const easeInArea = (rho * 2) / Math.PI;
+  const easeInDistance = easeInArea / (easeInArea + (1 - rho) / 2);
+  return (t) => {
+    const u = clamp01(t);
+    if (u < rho) return easeInDistance * (1 - Math.cos((Math.PI * u) / (2 * rho)));
+    return easeInDistance + (1 - easeInDistance) * easeInOutLanding((u - rho) / (1 - rho));
+  };
+}
+
+export const easeInOut: EasingFn = createEaseInOut(EASE_IN_FRACTION);
+
 export const EASINGS: Readonly<Record<EasingName, EasingFn>> = {
+  easeInOut,
   natural,
   easeOutCubic,
   easeOutQuart,
@@ -195,7 +217,7 @@ export const EASINGS: Readonly<Record<EasingName, EasingFn>> = {
 };
 
 export function getEasing(name: EasingName): EasingFn {
-  return EASINGS[name] ?? natural;
+  return EASINGS[name] ?? easeInOut;
 }
 
 export function createLandingEasing(
@@ -203,6 +225,7 @@ export function createLandingEasing(
   distance: number,
   maxOvershootAngle: number,
 ): EasingFn {
+  if (name === "easeInOut") return easeInOutLanding;
   if (name !== "easeOutBack" || !(distance > 0)) return getEasing(name);
   return createEaseOutBack(solveBackOvershoot(Math.max(0, maxOvershootAngle) / distance));
 }
@@ -289,4 +312,13 @@ export function createSpinUpProfile(landing: EasingFn, spinUpFraction: number): 
     if (u < rho) return (speed * u * u) / (2 * rho);
     return rampEnd + (1 - rampEnd) * landing((u - rho) / (1 - rho));
   };
+}
+
+export function createStandingStartEasing(
+  name: EasingName,
+  landing: EasingFn,
+  durationMs: number,
+): EasingFn {
+  if (name === "easeInOut") return easeInOut;
+  return createSpinUpProfile(landing, getSpinUpDuration(durationMs) / Math.max(1, durationMs));
 }

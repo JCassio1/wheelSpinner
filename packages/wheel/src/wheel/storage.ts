@@ -1,5 +1,6 @@
 import { normalizeEntries } from "../core/entries";
 import { mergeSettings } from "../core/settings";
+import { EASINGS } from "../core/spinMath";
 import type {
   EasingName,
   PointerPosition,
@@ -22,7 +23,6 @@ export type PersistedWheelState = {
 
 type Stored = PersistedWheelState & { v: number };
 
-const EASINGS: readonly EasingName[] = ["easeOutCubic", "easeOutQuart", "easeOutBack"];
 const POINTERS: readonly PointerPosition[] = ["right", "top"];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -82,7 +82,7 @@ export function readSettings(value: unknown): WheelSettings | undefined {
   input.centerImageUrl = str("centerImageUrl");
 
   const easing = str("easing");
-  if (easing && EASINGS.includes(easing as EasingName)) input.easing = easing as EasingName;
+  if (easing && Object.keys(EASINGS).includes(easing)) input.easing = easing as EasingName;
   const pointer = str("pointerPosition");
   if (pointer && POINTERS.includes(pointer as PointerPosition)) {
     input.pointerPosition = pointer as PointerPosition;
@@ -97,6 +97,7 @@ export function readSettings(value: unknown): WheelSettings | undefined {
       volume: typeof sound.volume === "number" ? sound.volume : undefined,
       tickUrl: typeof sound.tickUrl === "string" ? sound.tickUrl : undefined,
       winUrl: typeof sound.winUrl === "string" ? sound.winUrl : undefined,
+      cheer: typeof sound.cheer === "boolean" ? sound.cheer : undefined,
     };
   }
   return mergeSettings(input);

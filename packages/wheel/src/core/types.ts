@@ -10,7 +10,7 @@ export type WheelEntry = {
 
 export type WheelEntryInput = string | (Omit<WheelEntry, "id"> & { id?: string });
 
-export type EasingName = "natural" | "easeOutCubic" | "easeOutQuart" | "easeOutBack";
+export type EasingName = "easeInOut" | "natural" | "easeOutCubic" | "easeOutQuart" | "easeOutBack";
 
 export type PointerPosition = "right" | "top";
 
@@ -18,6 +18,7 @@ export type SoundSettings = {
   enabled: boolean;
   tickUrl?: string;
   winUrl?: string;
+  cheer: boolean;
   volume: number;
 };
 

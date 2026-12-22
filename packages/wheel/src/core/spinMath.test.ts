@@ -9,7 +9,12 @@ import {
   computeTargetRotation,
   createEaseOutBack,
   createLandingEasing,
+  createEaseInOut,
   createFrictionEasing,
+  createStandingStartEasing,
+  EASE_IN_FRACTION,
+  easeInOut,
+  easeInOutLanding,
   createSpinUpProfile,
   cryptoRandom,
   natural,
@@ -525,7 +530,7 @@ describe("cruise and handoff", () => {
 describe("spin-up profile", () => {
   const derivative = (fn: (t: number) => number, t: number) => (fn(t + 1e-6) - fn(t - 1e-6)) / 2e-6;
 
-  it.each(["natural", "easeOutCubic", "easeOutQuart", "easeOutBack"] as const)(
+  it.each(["easeInOut", "natural", "easeOutCubic", "easeOutQuart", "easeOutBack"] as const)(
     "starts at rest, ends at 1 and has no jump in speed (%s)",
     (name) => {
       const landing = createLandingEasing(name, 5 * TAU, 0.2);
@@ -567,7 +572,7 @@ describe("spin-up profile", () => {
 describe("natural easing", () => {
   const speedAt = (fn: (t: number) => number, t: number) => (fn(t + 1e-6) - fn(t - 1e-6)) / 2e-6;
 
-  it("is the default and goes from 0 to 1", () => {
+  it("goes from 0 to 1", () => {
     expect(getEasing("natural")).toBe(natural);
     expect(natural(0)).toBe(0);
     expect(natural(1)).toBeCloseTo(1, 12);
@@ -592,5 +597,36 @@ describe("natural easing", () => {
   it("falls back to constant friction without drag", () => {
     const friction = createFrictionEasing(0);
     expect(friction(0.5)).toBeCloseTo(0.75, 12);
+  });
+});
+
+describe("ease in, ease out", () => {
+  const speedAt = (fn: (t: number) => number, t: number) => (fn(t + 1e-6) - fn(t - 1e-6)) / 2e-6;
+
+  it("starts and ends at rest", () => {
+    expect(speedAt(easeInOut, 1e-4)).toBeLessThan(0.01);
+    expect(speedAt(easeInOut, 1 - 1e-4)).toBeLessThan(0.01);
+  });
+
+  it("speeds up to one smooth peak, then slows down for longer", () => {
+    const speeds = Array.from({ length: 199 }, (_, i) => speedAt(easeInOut, (i + 1) / 200));
+    const peak = speeds.indexOf(Math.max(...speeds));
+    expect((peak + 1) / 200).toBeCloseTo(EASE_IN_FRACTION, 1);
+    speeds.slice(1, peak + 1).forEach((s, i) => expect(s).toBeGreaterThan((speeds[i] ?? 0) - 1e-6));
+    speeds.slice(peak + 1).forEach((s, i) => expect(s).toBeLessThan((speeds[peak + i] ?? 0) + 1e-6));
+    const jumps = speeds.slice(1).map((s, i) => Math.abs(s - (speeds[i] ?? 0)));
+    expect(Math.max(...jumps)).toBeLessThan(0.05);
+  });
+
+  it("uses only the slowing half when the wheel is already moving", () => {
+    expect(createLandingEasing("easeInOut", 5 * TAU, 0.2)).toBe(easeInOutLanding);
+    expect(getInitialSlope(easeInOutLanding)).toBeCloseTo(2, 3);
+    expect(createEaseInOut(0)).toBe(easeInOutLanding);
+  });
+
+  it("gives a full ease-in from a standing start, and a short flick to the other motions", () => {
+    expect(createStandingStartEasing("easeInOut", easeInOutLanding, 4000)).toBe(easeInOut);
+    const flick = createStandingStartEasing("natural", natural, 4000);
+    expect(flick(0.1)).toBeGreaterThan(easeInOut(0.1) * 2);
   });
 });

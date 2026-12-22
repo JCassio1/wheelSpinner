@@ -1,7 +1,7 @@
 import { act, render, renderHook, screen } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SpinResult, WheelEntryInput } from "../core/types";
+import type { SpinResult, WheelEntryInput, WheelSettingsInput } from "../core/types";
 import { loadWheelState, saveWheelState } from "./storage";
 import { useWheel, type UseWheelOptions, type UseWheelResult } from "./useWheel";
 import { Wheel } from "./Wheel";
@@ -113,6 +113,22 @@ describe("useWheel", () => {
     expect([...labels(result)].sort()).toEqual([...entries].sort());
   });
 
+  it("lets the app's spin timing win over an older saved one", () => {
+    const options = (settings?: WheelSettingsInput) => ({ storageKey: "timing", entries: ["Alice"], settings });
+    const first = renderHook(() => useWheel(options({ spinDurationMs: 4000, easing: "natural" })));
+    act(() => first.result.current.updateSettings({ easing: "easeOutBack" }));
+    first.unmount();
+    const updated = renderHook(() => useWheel(options({ spinDurationMs: 7000, minFullRotations: 9 })));
+    expect(updated.result.current.settings).toMatchObject({
+      spinDurationMs: 7000,
+      minFullRotations: 9,
+      easing: "easeOutBack",
+    });
+    updated.unmount();
+    const unspecified = renderHook(() => useWheel(options()));
+    expect(unspecified.result.current.settings.spinDurationMs).toBe(7000);
+  });
+
   it("reset() restores the initial list and settings and clears history", () => {
     const { result } = hook({ settings: { easing: "easeOutQuart" } });
     act(() => result.current.setEntries(["Z"]));
@@ -218,8 +234,10 @@ describe("useWheel with a Wheel", () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
     expect(current().winner?.winner.id).toBe("a");
+    expect(screen.queryByText("Click to spin")).toBeNull();
     act(() => current().reset());
     expect(current().winner).toBeNull();
+    expect(screen.getByText("Click to spin")).toBeInTheDocument();
   });
 
   it("autoRemoveWinner keeps the winner on the wheel until the next spin starts", async () => {

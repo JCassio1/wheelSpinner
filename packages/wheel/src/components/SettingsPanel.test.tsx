@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_PALETTE, DEFAULT_SETTINGS, mergeSettings } from "../core/settings";
+import { DEFAULT_PALETTE, mergeSettings } from "../core/settings";
 import type { WheelSettings, WheelSettingsInput } from "../core/types";
 import { SettingsPanel, type SettingsPanelProps } from "./SettingsPanel";
 
@@ -44,40 +44,37 @@ describe("SettingsPanel", () => {
     expect(screen.queryByRole("group", { name: "Spin" })).toBeNull();
   });
 
-  it("changes the spin duration with the slider and shows seconds", () => {
+  it("leaves spin timing to the app rather than showing it as a setting", () => {
     render(<Harness />);
-    const slider = screen.getByRole("slider", { name: "Duration" });
-    expect(slider).toHaveValue(String(DEFAULT_SETTINGS.spinDurationMs / 1000));
-    fireEvent.change(slider, { target: { value: "7.5" } });
-    expect(current().spinDurationMs).toBe(7500);
-    expect(screen.getByText("7.5 s")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Duration")).toBeNull();
+    expect(screen.queryByLabelText("Minimum full turns")).toBeNull();
   });
 
   it("commits number fields on Enter or blur, clamps them and reverts on Escape", async () => {
     const user = userEvent.setup();
     const onPatch = vi.fn();
     render(<Harness onPatch={onPatch} />);
-    const turns = screen.getByRole("spinbutton", { name: "Minimum full turns" });
-    await user.clear(turns);
-    await user.type(turns, "8");
+    const field = screen.getByRole("spinbutton", { name: "Hide labels above" });
+    await user.clear(field);
+    await user.type(field, "8");
     expect(onPatch).not.toHaveBeenCalled();
     await user.keyboard("{Enter}");
-    expect(current().minFullRotations).toBe(8);
+    expect(current().maxVisibleLabels).toBe(8);
 
-    await user.clear(turns);
-    await user.type(turns, "99");
+    await user.clear(field);
+    await user.type(field, "5000");
     await user.tab();
-    expect(current().minFullRotations).toBe(20);
-    expect(turns).toHaveValue(20);
+    expect(current().maxVisibleLabels).toBe(1000);
+    expect(field).toHaveValue(1000);
 
-    await user.clear(turns);
-    await user.type(turns, "3{Escape}");
-    expect(turns).toHaveValue(20);
+    await user.clear(field);
+    await user.type(field, "3{Escape}");
+    expect(field).toHaveValue(1000);
 
-    await user.clear(turns);
+    await user.clear(field);
     await user.tab();
-    expect(turns).toHaveValue(20);
-    expect(current().minFullRotations).toBe(20);
+    expect(field).toHaveValue(1000);
+    expect(current().maxVisibleLabels).toBe(1000);
   });
 
   it("picks motion and pointer position", async () => {
@@ -111,6 +108,24 @@ describe("SettingsPanel", () => {
     await user.click(screen.getByRole("checkbox", { name: "Sound effects" }));
     expect(current().sound.enabled).toBe(false);
     expect(volume).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Cheer for the winner" })).toBeDisabled();
+  });
+
+  it("turns the winner cheer on and off", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const cheer = screen.getByRole("checkbox", { name: "Cheer for the winner" });
+    expect(cheer).toBeChecked();
+    await user.click(cheer);
+    expect(current().sound.cheer).toBe(false);
+  });
+
+  it("shows the cheer switch as handled by a custom win sound", () => {
+    render(<Harness initial={{ sound: { winUrl: "/win.wav", cheer: false } }} />);
+    const cheer = screen.getByRole("checkbox", { name: "Cheer for the winner" });
+    expect(cheer).toBeChecked();
+    expect(cheer).toBeDisabled();
+    expect(cheer).toHaveAccessibleDescription("Plays your own win sound.");
   });
 
   it("edits, adds, removes and resets palette colours", async () => {

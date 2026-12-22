@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeEntries } from "../core/entries";
 import type { SpinResult, WheelEntryInput, WheelSettingsInput } from "../core/types";
 import { Celebration } from "./celebration";
+import * as drawing from "./drawWheel";
 import { SoundPlayer } from "./soundPlayer";
-import { REDUCED_MOTION_FADE_MS, Wheel, type WheelHandle, type WheelProps } from "./Wheel";
+import { IDLE_TURN_MS, REDUCED_MOTION_FADE_MS, Wheel, type WheelHandle, type WheelProps } from "./Wheel";
 
 const ENTRIES: WheelEntryInput[] = [
   { id: "a", label: "Alice" },
@@ -330,5 +331,95 @@ describe("Wheel confetti", () => {
     });
     await settle(promise);
     expect(start).not.toHaveBeenCalled();
+  });
+});
+
+describe("Wheel waiting for the first spin", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance", "Date", "setTimeout"],
+    });
+    mockReducedMotion(false);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const watchRotation = () => {
+    const draw = vi.spyOn(drawing, "drawCachedWheel");
+    return () => draw.mock.calls.at(-1)?.[1].angles.at(-1) ?? 0;
+  };
+  const prompt = () => screen.queryByText("Click to spin");
+
+  it("turns slowly and asks for a click", async () => {
+    const rotation = watchRotation();
+    setup();
+    expect(prompt()).toBeInTheDocument();
+    await finishAnimation(1000);
+    const from = rotation();
+    await finishAnimation(IDLE_TURN_MS / 4);
+    expect(rotation() - from).toBeCloseTo(Math.PI / 2, 1);
+  });
+
+  it("drops the prompt on click and stays on the winner afterwards", async () => {
+    const rotation = watchRotation();
+    const { handle, onSpinEnd } = setup();
+    await finishAnimation(3000);
+    act(() => {
+      fireEvent.click(screen.getByRole("img"));
+    });
+    expect(prompt()).toBeNull();
+    expect(handle().isSpinning).toBe(true);
+    await finishAnimation(5000);
+    expect(onSpinEnd).toHaveBeenCalledTimes(1);
+    const landed = rotation();
+    await finishAnimation(5000);
+    expect(rotation()).toBe(landed);
+    expect(prompt()).toBeNull();
+  });
+
+  it("waits again after returnToIdle", async () => {
+    const rotation = watchRotation();
+    const { handle } = setup();
+    let promise!: Promise<SpinResult>;
+    act(() => {
+      promise = handle().spinTo("a");
+    });
+    await settle(promise);
+    await finishAnimation(5000);
+    const landed = rotation();
+    act(() => handle().returnToIdle());
+    expect(prompt()).toBeInTheDocument();
+    await finishAnimation(2000);
+    expect(rotation()).not.toBe(landed);
+  });
+
+  it("keeps still but still prompts with reduced motion", async () => {
+    mockReducedMotion(true);
+    const rotation = watchRotation();
+    setup();
+    await finishAnimation(3000);
+    expect(rotation()).toBe(0);
+    expect(prompt()).toBeInTheDocument();
+  });
+
+  it("can turn off the slow spin and change or hide the prompt", async () => {
+    const rotation = watchRotation();
+    setup({ idleSpin: false, clickPrompt: "Tap me" });
+    await finishAnimation(3000);
+    expect(rotation()).toBe(0);
+    expect(screen.getByText("Tap me")).toBeInTheDocument();
+  });
+
+  it("does not prompt when clicking cannot spin the wheel", () => {
+    setup({ spinOnClick: false });
+    expect(prompt()).toBeNull();
+    setup({ controlled: true });
+    expect(prompt()).toBeNull();
+    setup({ entries: [] });
+    expect(prompt()).toBeNull();
+    setup({ clickPrompt: null });
+    expect(prompt()).toBeNull();
   });
 });

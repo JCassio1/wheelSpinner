@@ -59,7 +59,7 @@ export function SpinDemo() {
 
   const wheel = useWheel({
     entries,
-    settings: { spinDurationMs: 4000, sound: { tickUrl: "/sounds/tick.wav" } },
+    settings: { spinDurationMs: 7000, minFullRotations: 9, sound: { tickUrl: "/sounds/tick.wav" } },
     storageKey: "wheel-spinner-demo",
     requestWinner: mode === "client" ? undefined : fakeBackend[mode],
     requestTimeoutMs: 3000,

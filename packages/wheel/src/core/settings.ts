@@ -18,13 +18,14 @@ export const DEFAULT_PALETTE: readonly string[] = [
 export const DEFAULT_SOUND: Readonly<SoundSettings> = {
   enabled: true,
   tickUrl: DEFAULT_TICK_URL,
+  cheer: true,
   volume: 0.6,
 };
 
 export const DEFAULT_SETTINGS: Readonly<WheelSettings> = {
   spinDurationMs: 5000,
   minFullRotations: 5,
-  easing: "natural",
+  easing: "easeInOut",
   shuffleOnLoad: false,
   autoRemoveWinner: false,
   allowDuplicates: true,

@@ -15,6 +15,7 @@ import {
   getIndexAtPointer,
   normalizeAngle,
   pickWeightedEntry,
+  TAU,
   type Slice,
 } from "../core/spinMath";
 import type {
@@ -27,6 +28,7 @@ import type {
   WheelSettingsInput,
 } from "../core/types";
 import { Celebration } from "./celebration";
+import { ClickPrompt } from "./ClickPrompt";
 import { getKickStrength, PointerSpring } from "./pointerSpring";
 import { drawCachedWheel, drawWheel, drawWheelFace, getBlurAngles } from "./drawWheel";
 import { now, runFrameLoop, type FrameLoopHandle } from "./frameLoop";
@@ -39,6 +41,10 @@ import { useImages } from "./useImages";
 export { REDUCED_MOTION_FADE_MS } from "./spinMotion";
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 8000;
+export const DEFAULT_CLICK_PROMPT = "Click to spin";
+export const IDLE_TURN_MS = 24000;
+export const IDLE_RAMP_MS = 800;
+const MAX_IDLE_FRAME_MS = 100;
 
 export type RequestWinner = (context: SpinContext) => Promise<string>;
 
@@ -46,6 +52,7 @@ export type WheelHandle = {
   spin(): Promise<SpinResult>;
   spinTo(entryId: string): Promise<SpinResult>;
   stop(): void;
+  returnToIdle(): void;
   readonly isSpinning: boolean;
 };
 
@@ -56,6 +63,8 @@ export type WheelProps = {
   requestWinner?: RequestWinner;
   requestTimeoutMs?: number;
   spinOnClick?: boolean;
+  idleSpin?: boolean;
+  clickPrompt?: string | null;
   size?: number;
   className?: string;
   style?: CSSProperties;
@@ -130,6 +139,8 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
     requestWinner,
     requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
     spinOnClick = true,
+    idleSpin = true,
+    clickPrompt = DEFAULT_CLICK_PROMPT,
     size: fixedSize,
     className,
     style,
@@ -146,6 +157,7 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
   const rotationRef = useRef(0);
   const spinRef = useRef<ActiveSpin | null>(null);
   const [isSpinning, setIsSpinning] = useState(false);
+  const [isWaiting, setIsWaiting] = useState(true);
 
   const merged = useMemo(() => mergeSettings(settings), [settings]);
   const active = useMemo(() => getActiveEntries(normalizeEntries(entries)), [entries]);
@@ -167,6 +179,7 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
   const faceRef = useRef<FaceCache | null>(null);
   const pointerRef = useRef(new PointerSpring());
   const settleRef = useRef<FrameLoopHandle | null>(null);
+  const idleRef = useRef<FrameLoopHandle | null>(null);
   const lastPaintedRef = useRef<number | null>(null);
 
   const getFace = useCallback(
@@ -264,6 +277,27 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
     });
   }, [paintRef, slicesRef]);
   const settlePointerRef = useLatest(settlePointer);
+
+  const isIdling = idleSpin && isWaiting && !isSpinning && active.length > 0;
+  useEffect(() => {
+    if (!isIdling || prefersReducedMotion()) return;
+    const start = now();
+    let last = start;
+    const loop = runFrameLoop((time) => {
+      const step = Math.min(MAX_IDLE_FRAME_MS, time - last);
+      last = time;
+      const speed = (TAU / IDLE_TURN_MS) * Math.min(1, (time - start) / IDLE_RAMP_MS);
+      rotationRef.current = normalizeAngle(rotationRef.current + speed * step);
+      paintRef.current(slicesRef.current, rotationRef.current);
+      return true;
+    });
+    idleRef.current = loop;
+    return () => {
+      loop.cancel();
+      idleRef.current = null;
+    };
+  }, [isIdling, paintRef, slicesRef]);
+
   const spinningChangeRef = useLatest(onSpinningChange);
   const reportedSpinningRef = useRef(false);
 
@@ -339,6 +373,7 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
       });
 
       celebrationRef.current?.stop();
+      idleRef.current?.cancel();
       settleRef.current?.cancel();
       settleRef.current = null;
       const pointer = pointerRef.current;
@@ -437,6 +472,7 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
         },
       };
       setIsSpinning(true);
+      setIsWaiting(false);
 
       const context: SpinContext = { spinId, entries: spinEntries };
       callbacksRef.current.onSpinStart?.(context);
@@ -490,17 +526,23 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
     spinRef.current?.abort();
   }, []);
 
+  const returnToIdle = useCallback(() => {
+    spinRef.current?.abort();
+    setIsWaiting(true);
+  }, []);
+
   useImperativeHandle(
     ref,
     () => ({
       spin,
       spinTo,
       stop,
+      returnToIdle,
       get isSpinning() {
         return spinRef.current !== null;
       },
     }),
-    [spin, spinTo, stop],
+    [spin, spinTo, stop, returnToIdle],
   );
 
   const canClickSpin = spinOnClick && (!controlled || Boolean(requestWinner));
@@ -515,6 +557,7 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
       ? "Empty wheel"
       : `Wheel with ${active.length} ${active.length === 1 ? "entry" : "entries"}`;
   const clickable = canClickSpin && active.length > 0;
+  const showPrompt = clickable && isWaiting && !isSpinning;
 
   return (
     <div
@@ -541,6 +584,7 @@ export const Wheel = forwardRef<WheelHandle, WheelProps>(function Wheel(
           cursor: clickable ? (isSpinning ? "progress" : "pointer") : "default",
         }}
       />
+      {showPrompt && clickPrompt ? <ClickPrompt text={clickPrompt} wheelSize={size} /> : null}
     </div>
   );
 });

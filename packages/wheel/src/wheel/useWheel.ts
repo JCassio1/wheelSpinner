@@ -173,7 +173,10 @@ export function useWheel(options: UseWheelOptions = {}): UseWheelResult {
     let loadedSettings = settingsRef.current;
     if (persist) {
       const stored = loadWheelState(storageKey);
-      if (stored?.settings) loadedSettings = stored.settings;
+      if (stored?.settings) {
+        const { spinDurationMs, minFullRotations } = initialRef.current.settingsInput ?? {};
+        loadedSettings = mergeSettings({ spinDurationMs, minFullRotations }, stored.settings);
+      }
       if (stored?.entries) entries = stored.entries;
       if (stored?.history) setHistory(stored.history);
     }
@@ -185,7 +188,7 @@ export function useWheel(options: UseWheelOptions = {}): UseWheelResult {
       setState(next);
     }
     setHydrated(true);
-  }, [persist, storageKey, commitSettings]);
+  }, [persist, storageKey, commitSettings, initialRef]);
 
   const appliedEntriesKey = useRef(propEntriesKey);
   useEffect(() => {
@@ -273,7 +276,7 @@ export function useWheel(options: UseWheelOptions = {}): UseWheelResult {
   const clearHistory = useCallback(() => setHistory([]), []);
 
   const reset = useCallback(() => {
-    wheelRef.current?.stop();
+    wheelRef.current?.returnToIdle();
     const initial = initialRef.current;
     const nextSettings = mergeSettings(initial.settingsInput);
     commitSettings(nextSettings);

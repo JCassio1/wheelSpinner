@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { toHexColor } from "../core/color";
-import { DEFAULT_PALETTE, SPIN_DURATION_MAX_MS, SPIN_DURATION_MIN_MS } from "../core/settings";
+import { DEFAULT_PALETTE } from "../core/settings";
 import type { EasingName, PointerPosition, WheelSettings, WheelSettingsInput } from "../core/types";
 import { buttonClass, cx, fieldClass, focusRing } from "./styles";
 
@@ -9,13 +9,13 @@ export type SettingsPanelSection = "spin" | "behavior" | "sound" | "appearance";
 export const SETTINGS_PANEL_SECTIONS: readonly SettingsPanelSection[] = ["spin", "behavior", "sound", "appearance"];
 
 export const EASING_LABELS: Readonly<Record<EasingName, string>> = {
+  easeInOut: "Ease in, ease out",
   natural: "Natural",
   easeOutCubic: "Smooth",
   easeOutQuart: "Long glide",
   easeOutBack: "Overshoot",
 };
 
-export const MAX_ROTATIONS = 20;
 export const MAX_VISIBLE_LABELS = 1000;
 export const MAX_PALETTE_COLORS = 16;
 
@@ -194,7 +194,6 @@ export function SettingsPanel({
   const id = useId();
   const show = (section: SettingsPanelSection) => sections.includes(section);
   const textColor = settings.textColor && settings.textColor !== "auto" ? settings.textColor : null;
-  const seconds = settings.spinDurationMs / 1000;
   const volume = Math.round(settings.sound.volume * 100);
 
   const setPaletteColor = (index: number, color: string) =>
@@ -204,35 +203,6 @@ export function SettingsPanel({
     <div className={cx("grid gap-3 sm:grid-cols-2", className)}>
       {show("spin") ? (
         <Section title="Spin">
-          <Row label="Duration" htmlFor={`${id}-duration`}>
-            <div className="flex items-center gap-2">
-              <input
-                id={`${id}-duration`}
-                type="range"
-                className={cx("w-36 accent-blue-600", focusRing)}
-                min={SPIN_DURATION_MIN_MS / 1000}
-                max={SPIN_DURATION_MAX_MS / 1000}
-                step={0.5}
-                value={seconds}
-                disabled={disabled}
-                aria-valuetext={`${seconds} seconds`}
-                onChange={(event) => onChange({ spinDurationMs: Number(event.target.value) * 1000 })}
-              />
-              <output htmlFor={`${id}-duration`} className="w-12 text-right text-sm tabular-nums">
-                {seconds.toFixed(1)} s
-              </output>
-            </div>
-          </Row>
-          <Row label="Minimum full turns" htmlFor={`${id}-turns`}>
-            <NumberField
-              id={`${id}-turns`}
-              value={settings.minFullRotations}
-              min={1}
-              max={MAX_ROTATIONS}
-              disabled={disabled}
-              onCommit={(minFullRotations) => onChange({ minFullRotations })}
-            />
-          </Row>
           <Row label="Motion" htmlFor={`${id}-easing`}>
             <select
               id={`${id}-easing`}
@@ -307,6 +277,13 @@ export function SettingsPanel({
             checked={settings.sound.enabled}
             disabled={disabled}
             onChange={(enabled) => onChange({ sound: { enabled } })}
+          />
+          <Toggle
+            label="Cheer for the winner"
+            hint={settings.sound.winUrl ? "Plays your own win sound." : undefined}
+            checked={settings.sound.cheer || Boolean(settings.sound.winUrl)}
+            disabled={disabled || !settings.sound.enabled || Boolean(settings.sound.winUrl)}
+            onChange={(cheer) => onChange({ sound: { cheer } })}
           />
           <Row label="Volume" htmlFor={`${id}-volume`}>
             <div className="flex items-center gap-2">

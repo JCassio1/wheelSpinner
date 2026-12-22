@@ -19,6 +19,7 @@
       "import": "./dist/core.js"
     },
     "./tick.wav": "./assets/tick.wav",
+    "./cheer.m4a": "./assets/cheer.m4a",
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
