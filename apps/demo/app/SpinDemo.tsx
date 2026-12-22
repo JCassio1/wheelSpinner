@@ -8,6 +8,7 @@ import {
   type WheelEntryInput,
   type WheelSettingsInput,
 } from "wheel-spinner";
+import { requestServerWinner } from "./requestServerWinner";
 
 const entries: WheelEntryInput[] = [
   { id: "alice", label: "Alice" },
@@ -20,24 +21,19 @@ const entries: WheelEntryInput[] = [
   { id: "heidi", label: "Heidi", disabled: true },
 ];
 
-type Mode = "client" | "backend" | "backend-error" | "backend-timeout";
+type Mode = "client" | "server" | "backend-error" | "backend-timeout";
 
 const modes: { value: Mode; label: string }[] = [
   { value: "client", label: "Client picks" },
-  { value: "backend", label: "Fake backend picks (1.5 s)" },
+  { value: "server", label: "Server picks (/api/spin)" },
   { value: "backend-error", label: "Fake backend fails" },
   { value: "backend-timeout", label: "Fake backend never answers (3 s timeout)" },
 ];
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const fakeBackend: Record<Exclude<Mode, "client">, RequestWinner> = {
-  backend: async ({ entries: list }) => {
-    await wait(1500);
-    const pick = list[Math.floor(Math.random() * list.length)];
-    if (!pick) throw new Error("No entries");
-    return pick.id;
-  },
+const backends: Record<Exclude<Mode, "client">, RequestWinner> = {
+  server: requestServerWinner,
   "backend-error": async () => {
     await wait(1200);
     throw new Error("Fake backend failed");
@@ -97,7 +93,7 @@ export function SpinDemo() {
         settings={settings}
         storageKey="wheel-spinner-demo"
         readOnly={readOnly}
-        requestWinner={mode === "client" ? undefined : fakeBackend[mode]}
+        requestWinner={mode === "client" ? undefined : backends[mode]}
         requestTimeoutMs={3000}
       />
     </section>
