@@ -1,6 +1,12 @@
 # Wheel Spinner
 
+[![npm version](https://img.shields.io/npm/v/wheel-spinner)](https://www.npmjs.com/package/wheel-spinner)
+
 A spinning name picker for React and Next.js. The browser or your server can choose the winner.
+
+![The wheel next to its list of names](https://raw.githubusercontent.com/JCassio1/wheelSpinner/main/docs/wheel.png)
+
+![The winner pop-up with confetti](https://raw.githubusercontent.com/JCassio1/wheelSpinner/main/docs/winner.png)
 
 - `packages/wheel`: the `wheel-spinner` package
 - `apps/demo`: a Next.js demo that uses it
