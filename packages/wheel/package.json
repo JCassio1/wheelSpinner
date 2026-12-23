@@ -1,6 +1,6 @@
 {
   "name": "wheel-spinner",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A spinning name picker for React and Next.js. The browser or your server can choose the winner.",
   "license": "MIT",
   "author": "JCassio1",
